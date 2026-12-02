@@ -11,14 +11,15 @@ android {
         applicationId "pe.aioo.openmoa"
         minSdk 34
         targetSdk 36
-        versionCode 1
-        versionName "1.0"
+        versionCode 13
+        versionName "1.12"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
         release {
+            signingConfig signingConfigs.debug
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
