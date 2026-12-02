@@ -299,7 +299,7 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
         codaBoundaries = codaRules.filter { rule ->
             supports(rule) && rule.target in pe.aioo.openmoa.hangul.simpleCodas &&
                 adaptive.edges.any { it.copy(percent = rule.percent) == rule } &&
-                commonRules.none { (it.donor == rule.donor && it.target == rule.target) ||
+                commonRules.none { (it.donor == rule.donor && it.target == rule.target && it.percent >= rule.percent) ||
                     (it.donor == rule.target && it.target == rule.donor) } &&
                 codaRules.none { it.donor == rule.target && it.target == rule.donor }
         }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.view.MotionEvent
 import android.view.View
 import pe.aioo.openmoa.hangul.SwipeAngles
 import pe.aioo.openmoa.hangul.SwipeCalibration
@@ -19,6 +20,25 @@ internal class CalibrationPlot(context: Context, val current: SwipeAngles, val p
     private val inks = intArrayOf(0xffa4c3ff.toInt(), 0xffe7b682.toInt(), 0xffcca8fa.toInt(), 0xff9bce8e.toInt(),
         0xffeb9aac.toInt(), 0xff84cad8.toInt(), 0xffd4c582.toInt(), 0xffa5b2dc.toInt())
     private val mint = 0xff89e4cd.toInt()
+
+    var onProbe: ((Double) -> Unit)? = null
+    private var probe: Double? = null
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (onProbe != null && event.actionMasked == MotionEvent.ACTION_DOWN) {
+            val x = event.x - width / 2f
+            val y = event.y - height / 2f
+            probe = if (hypot(x, y) in 1f..min(width, height) * .5f)
+                SwipeAngles.wrap(Math.toDegrees(atan2(y, x).toDouble())) else null
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        probe?.let { a -> onProbe?.invoke(a) }
+        return true
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -53,7 +73,8 @@ internal class CalibrationPlot(context: Context, val current: SwipeAngles, val p
             pen.color = 0xffdce4f1.toInt()
             pen.strokeWidth = density
             ray(current.end(i), r*.18f, r)
-            if (proposed != null) {
+            if (onProbe != null) ray(current.split(i), r*.93f, r)
+            if (proposed != null && abs(proposed.end(i) - current.end(i)) > .001) {
                 pen.color = mint
                 pen.strokeWidth = 2*density
                 pen.pathEffect = DashPathEffect(floatArrayOf(4*density, 3*density), 0f)
@@ -68,7 +89,7 @@ internal class CalibrationPlot(context: Context, val current: SwipeAngles, val p
             pen.color = 0xffedf1f7.toInt()
             pen.textSize = 14*density
             pen.textAlign = Paint.Align.CENTER
-            val a = i * 45.0
+            val a = current.center(i)
             canvas.drawText(direction.arrow, x(a, r*1.15f), y(a, r*1.15f) - (pen.ascent()+pen.descent())/2, pen)
         }
     }

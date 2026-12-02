@@ -195,6 +195,7 @@ class KeyboardLayoutTest {
             layout()
             val before = rects()
             val storage = "codaRules.${board.adaptiveScope}"
+            val common = "adaptiveRules.${board.adaptiveScope}"
             try {
                 ctx.keyboardPreferences.edit().putStringSet(storage,setOf("ㅌ|ㄴ|TOP|9")).apply()
                 layout()
@@ -210,10 +211,10 @@ class KeyboardLayoutTest {
                         event.recycle()
                     }
                 }
-                fun start() {
+                fun start(initial: String = "ㅇ") {
                     committed = ""
                     assembler.clear()
-                    assembler.appendJamo("ㅇ")
+                    assembler.appendJamo(initial)
                     assembler.appendJamo("ㅡ")
                 }
                 start()
@@ -227,7 +228,17 @@ class KeyboardLayoutTest {
                 start()
                 release(.07f, 40 * ctx.resources.displayMetrics.density)
                 assertEquals("으타",committed + assembler.getUnresolved())
-            } finally { ctx.keyboardPreferences.edit().remove(storage).apply() }
+                ctx.keyboardPreferences.edit().putStringSet(common, setOf("ㅌ|ㄴ|TOP|5")).apply()
+                board.onSentenceDown = { _,_,_ -> }
+                layout()
+                start("ㄴ")
+                release(.07f)
+                assertEquals("는", assembler.getUnresolved())
+                start("ㄴ")
+                release(.5f)
+                assertEquals("늩", assembler.getUnresolved())
+                assertEquals(before, rects())
+            } finally { ctx.keyboardPreferences.edit().remove(storage).remove(common).apply() }
         }
     }
 

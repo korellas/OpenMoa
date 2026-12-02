@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.RectF
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.view.MotionEvent
 import android.view.View
 import pe.aioo.openmoa.R
 import pe.aioo.openmoa.config.AnglePreset
@@ -20,16 +21,85 @@ internal class ContactBoard(context: Context, profile: String, hand: AnglePreset
     private val density = resources.displayMetrics.density
     init {
         board.measurementHand = { hand }
+        board.acceptsSimpleCoda = { true }
         measureBoard(((if (profile == "wide") 760 else 360) * density).roundToInt(), (216 * density).roundToInt())
         contentDescription = "전체 자판 터치 시작점, 목표 키 밖 ${contacts.count { it.intended != null && it.intended != it.key }}회"
     }
     var heatmap = true
         set(value) { field = value; invalidate() }
+    var onProbe: ((String?, String?) -> Unit)? = null
+    var codaMode = false
+        set(value) { field = value; invalidate() }
+    private val boundaryInk = Paint()
+    private val tapBoundaries by lazy { boundaryMap(false) }
+    private val codaMap by lazy { boundaryMap(true) }
+    private var touchX = 0f
+    private var touchY = 0f
+    private var selected: android.graphics.PointF? = null
+
+    private fun boundaryMap(coda: Boolean): Bitmap {
+        val cols = (board.width / density).roundToInt().coerceAtLeast(1)
+        val rows = (board.height / density).roundToInt().coerceAtLeast(1)
+        val owners = IntArray(cols * rows)
+        val pixels = IntArray(owners.size)
+        val donors = board.virtualBoundaries.map { it.donor }.toMutableSet()
+        if (coda) donors.addAll(board.codaBoundaries.map { it.donor })
+        for (key in board.keys.filter { it.visibility == View.VISIBLE }) {
+            // Pixel centers in the miniature use the same half-open rectangles as DOWN.
+            fun edge(v: Int, total: Int, size: Int) =
+                kotlin.math.ceil(v.toDouble() * size / total - .5).toInt().coerceIn(0, size)
+            val xs = edge(key.left, board.width, cols) until edge(key.right, board.width, cols)
+            val ys = edge(key.top, board.height, rows) until edge(key.bottom, board.height, rows)
+            val corrected = key.defaultLabel in donors
+            for (j in ys) for (i in xs) {
+                val n = j * cols + i
+                owners[n] = key.id
+                if (!corrected) continue
+                val x = (i + .5f) * board.width / cols
+                val y = (j + .5f) * board.height / rows
+                val down = board.resolvedKey(x, y) ?: continue
+                val final = if (coda) board.codaCandidate(down.defaultLabel, x, y) else null
+                owners[n] = if (final == null) down.id else board.keys.first { it.defaultLabel == final }.id
+                if (owners[n] != key.id) pixels[n] = 0x7076e4d2
+            }
+        }
+        for (j in 0 until rows) for (i in 0 until cols) {
+            val n = j * cols + i
+            if ((i > 0 && owners[n] != owners[n-1]) || (j > 0 && owners[n] != owners[n-cols]))
+                pixels[n] = 0xffb6ddd7.toInt()
+        }
+        return Bitmap.createBitmap(pixels, cols, rows, Bitmap.Config.ARGB_8888)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            touchX = event.x
+            touchY = event.y
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        val scale = minOf(width.toFloat() / board.width, height.toFloat() / board.height)
+        if (scale <= 0f) return false
+        val x = (touchX - (width - board.width * scale) / 2) / scale
+        val y = (touchY - (height - board.height * scale) / 2) / scale
+        val down = board.resolvedKey(x, y)?.defaultLabel
+        selected = down?.let { android.graphics.PointF(x, y) }
+        invalidate()
+        onProbe?.invoke(down, down?.let { board.codaCandidate(it, x, y) } ?: down)
+        return true
+    }
     private val texturePaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val points by lazy {
         val keys = board.keys.filter { it.visibility == View.VISIBLE }.toList()
         val names = keys.associateBy { it.defaultLabel } + keys.associateBy { it.contentDescription?.toString() }
         contacts.mapNotNull { c ->
+            val p = c.physical
+            val physicalBox = p?.takeIf { it.layout == board.layoutId }?.let { board.adaptive.boxes[it.key] }
+            if (p != null && physicalBox != null)
+                return@mapNotNull Triple(c, physicalBox.l + p.x * physicalBox.width, physicalBox.t + p.y * physicalBox.height)
             val hit = names[c.key]
             val key = hit ?: names[c.intended] ?: return@mapNotNull null
             val x = (if (hit != null) c.x else c.targetX) ?: return@mapNotNull null
@@ -69,6 +139,15 @@ internal class ContactBoard(context: Context, profile: String, hand: AnglePreset
                 pen.color = if (c.editKey) 0xff9cbaff.toInt() else if (c.intended == null) 0xaaadb2c2.toInt() else 0xbb69e6cb.toInt()
                 canvas.drawCircle(x,y,r,pen)
             }
+        }
+        if (onProbe != null) canvas.drawBitmap(if (codaMode) codaMap else tapBoundaries,
+            null, RectF(0f, 0f, board.width.toFloat(), board.height.toFloat()), boundaryInk)
+        selected?.let {
+            pen.style = Paint.Style.STROKE
+            pen.color = Color.WHITE
+            pen.strokeWidth = 2 * density
+            canvas.drawCircle(it.x, it.y, 5 * density, pen)
+            pen.style = Paint.Style.FILL
         }
     }
 }

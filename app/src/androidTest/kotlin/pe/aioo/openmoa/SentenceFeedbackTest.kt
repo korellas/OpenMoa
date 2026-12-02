@@ -141,6 +141,9 @@ class SentenceFeedbackTest {
                 fun status(title: String) = views.descendants.filterIsInstance<TextView>().first { it.text.startsWith("$title   ") }.text.toString()
                 assertTrue(status("타점 보정").contains("추천 대기"))
                 assertTrue(status("긋기 각도 보정").contains("추천 대기"))
+                assertTrue(views.descendants.filterIsInstance<Button>().none { it.text == "확률 타점 판정 비교" })
+                fun anglePlot() = views.descendants.filterIsInstance<pe.aioo.openmoa.view.CalibrationPlot>().single()
+                assertNotNull(anglePlot().proposed)
                 val heat = views.descendants.filterIsInstance<Switch>().single { it.text == "터치 밀도 히트맵" }
                 heat.performClick()
                 assertFalse(views.descendants.filterIsInstance<ContactBoard>().single().heatmap)
@@ -150,12 +153,33 @@ class SentenceFeedbackTest {
                 assertEquals(10,prefs.keyDistance(display,"ㄱ"))
                 assertEquals(pe.aioo.openmoa.hangul.SwipeDirection.RIGHT, prefs.keyAngles(display,"ㄱ").classify(24.0).first)
                 assertTrue(status("타점 보정").contains("적용 중"))
+                views.descendants.filterIsInstance<Button>().single { it.text == "보정 상세 보기" }.performClick()
                 assertTrue(status("키별 입력 경계").contains("ㄷ→ㅈ"))
                 assertTrue(status("키별 입력 경계").contains("저장한 보정"))
                 assertTrue(status("긋기 각도 보정").contains("적용 중"))
+                assertNull(anglePlot().proposed)
                 assertTrue(board().boundaryAdjusted)
                 assertEquals(before, bounds(board()))
                 assertEquals("ㅈ", board().resolvedKey(before.right + 0.5f, before.exactCenterY())?.defaultLabel)
+                val preview = views.descendants.filterIsInstance<ContactBoard>().single()
+                fun probe(view: View, x: Float, y: Float) {
+                    val time = android.os.SystemClock.uptimeMillis()
+                    val down = android.view.MotionEvent.obtain(time, time, android.view.MotionEvent.ACTION_DOWN, x, y, 0)
+                    view.onTouchEvent(down)
+                    down.action = android.view.MotionEvent.ACTION_CANCEL
+                    view.onTouchEvent(down)
+                    down.recycle()
+                    view.performClick()
+                }
+                val w = preview.board.width
+                val h = preview.board.height
+                preview.layout(0, 0, w, h)
+                probe(preview, before.right + .5f, before.exactCenterY())
+                assertTrue(views.descendants.filterIsInstance<TextView>().any { it.text.startsWith("처음 누른 키 ㅈ") })
+                val wheel = anglePlot()
+                wheel.layout(0, 0, 200, 200)
+                probe(wheel, 170f, 100f)
+                assertTrue(views.descendants.filterIsInstance<TextView>().any { it.text.startsWith("0.0° → → ㅏ") })
                 assertFalse(prefs.contains("distance.$display.RIGHT.*"))
                 result.finish()
             }
