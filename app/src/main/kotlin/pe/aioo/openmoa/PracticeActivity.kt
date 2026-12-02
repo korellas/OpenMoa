@@ -384,7 +384,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
 
     private fun lengthResult() {
         val prefs = keyboardPreferences
-        val current = prefs.keyDistance(keyboardProfile, consonant, hand)
+        val current = keyDistanceDp(keyboardProfile, consonant, hand).roundToInt()
         val proposed = lengths.recommendation()
         label("$consonant · ${hand.label} 긋기 길이", 24f)
         label("누른 지점에서 가장 멀리 움직인 거리", 16f)
@@ -766,7 +766,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
         val current = prefs.keyAngles(keyboardProfile, "*", hand)
         val angleFit = analysis.fit(current)
         val angle = angleFit?.takeIf { it.recommend }?.angles
-        val currentLength = prefs.keyDistance(keyboardProfile, "*", hand)
+        val currentLength = keyDistanceDp(keyboardProfile, "*", hand).roundToInt()
         val length = analysis.length()
         val savedBoundary = ContactBoundary.read(prefs, scope)
         val automatic = board.board.layers
@@ -954,7 +954,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
         }
         if (key.singleOrNull() in consonants) {
             val source = if (keyboardPreferences.contains("calibrated.${series(hand,key)}")) "키별 보정" else "공통 설정"
-            label("$key · ${hand.label} · 각도 $source · 길이 ${keyboardPreferences.keyDistance(keyboardProfile,key,hand)} dp", 15f)
+            label("$key · ${hand.label} · 각도 $source · 길이 ${keyDistanceDp(keyboardProfile,key,hand).roundToInt()} dp", 15f)
         }
         val actual = contacts.count { it.key == key }
         val misses = contacts.filter { it.intended == key && it.key != key }

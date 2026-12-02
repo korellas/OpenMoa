@@ -94,9 +94,9 @@ fun SharedPreferences.anglePreset(): AnglePreset {
 
 fun SharedPreferences.swipeAngles(preset: AnglePreset = anglePreset()): SwipeAngles {
     return when (preset) {
-        AnglePreset.RIGHT -> SwipeAngles(-7)
-        AnglePreset.LEFT -> SwipeAngles(7)
-        AnglePreset.BOTH -> SwipeAngles()
+        AnglePreset.RIGHT -> SwipeAngles.rightHand()
+        AnglePreset.LEFT -> SwipeAngles.leftHand()
+        AnglePreset.BOTH -> SwipeAngles.twoHand()
         AnglePreset.CUSTOM -> {
             if (contains("angleEnd.0")) {
                 SwipeAngles.fromEnds(DoubleArray(SwipeDirection.values().size) { getFloat("angleEnd.$it", 0f).toDouble() })
@@ -124,3 +124,21 @@ fun SharedPreferences.keyAngles(profile: String, key: String, hand: AnglePreset 
 
 fun SharedPreferences.keyDistance(profile: String, key: String, hand: AnglePreset = calibrationHand()) =
     getInt("distance.$profile.$hand.$key", getInt("distance.$profile.$hand.*", getInt("gestureDistance", 16)))
+
+internal fun Context.keyDistancePx(profile: String, key: String, hand: AnglePreset): Float {
+    val prefs = keyboardPreferences
+    val metrics = resources.displayMetrics
+    val length = prefs.keyDistance(profile, key, hand)
+    val scope = "distance.$profile.$hand"
+    if (prefs.contains("$scope.$key") || prefs.contains("$scope.*")) return length * metrics.density
+    val inches = when (length) {
+        10 -> 0.0933f
+        16 -> 0.1067f
+        24 -> 0.12f
+        else -> return length * metrics.density
+    }
+    return (metrics.xdpi * inches).toInt().toFloat()
+}
+
+internal fun Context.keyDistanceDp(profile: String, key: String, hand: AnglePreset) =
+    keyDistancePx(profile, key, hand) / resources.displayMetrics.density

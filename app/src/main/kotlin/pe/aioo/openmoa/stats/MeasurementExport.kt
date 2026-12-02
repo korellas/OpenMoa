@@ -5,7 +5,7 @@ import org.json.JSONObject
 import pe.aioo.openmoa.config.AnglePreset
 import pe.aioo.openmoa.config.keyAngles
 import pe.aioo.openmoa.config.calibrationHand
-import pe.aioo.openmoa.config.keyDistance
+import pe.aioo.openmoa.config.keyDistanceDp
 import pe.aioo.openmoa.config.keyboardPreferences
 import pe.aioo.openmoa.view.KeyLayout
 
@@ -25,9 +25,10 @@ internal class MeasurementExport(profile: String, hand: AnglePreset, board: KeyL
             settings.put(key.defaultLabel, JSONObject()
                 .put("rectPx", JSONArray(listOf(key.left, key.top, key.right, key.bottom)))
                 .put("clockwiseSectorEndsDeg", JSONArray(angles.directions.indices.map(angles::end)))
+                .put("clockwiseSectorSplitsDeg", JSONArray(angles.directions.indices.map(angles::split)))
                 .put("keyAngleOverride", prefs.contains("calibrated.$scope.${key.defaultLabel}"))
                 .put("keyLengthOverride", prefs.contains("distance.$scope.${key.defaultLabel}"))
-                .put("swipeThresholdDp", prefs.keyDistance(profile, key.defaultLabel, hand)))
+                .put("swipeThresholdDp", board.context.keyDistanceDp(profile, key.defaultLabel, hand).toDouble()))
         }
         val statistics = InputStatistics(board.context)
         val signals = JSONArray()

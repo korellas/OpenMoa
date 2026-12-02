@@ -11,7 +11,7 @@ import com.google.android.material.color.MaterialColors
 import pe.aioo.openmoa.R
 import pe.aioo.openmoa.config.keyboardPreferences
 import pe.aioo.openmoa.config.keyboardProfile
-import pe.aioo.openmoa.config.keyDistance
+import pe.aioo.openmoa.config.keyDistancePx
 import pe.aioo.openmoa.config.keyAngles
 import pe.aioo.openmoa.hangul.SwipeDirection
 import pe.aioo.openmoa.stats.KeyStroke
@@ -29,9 +29,7 @@ class JaumKeyTouchListener(
     private val collectStatistics: () -> Boolean,
 ) : BaseKeyTouchListener(context) {
 
-    private var startX: Float = 0f
-    private var startY: Float = 0f
-    private val moeumGestureProcessor = MoeumGestureProcessor()
+    private var gesture: MoeumGestureProcessor? = null
 
     private var tracking = false
     private var edge: String? = null
@@ -39,10 +37,9 @@ class JaumKeyTouchListener(
     private val path = mutableListOf<SwipeDirection>()
     private var sentenceAngles: MutableList<Double>? = null
     private var firstAngle: Double? = null
-    private var longest = 0f
     private val prefs = context.keyboardPreferences
     private var angles = prefs.keyAngles(context.keyboardProfile, key)
-    private var threshold = prefs.keyDistance(context.keyboardProfile, key) * context.resources.displayMetrics.density
+    private var threshold = 0f
 
     private var popup: PopupWindow? = null
 
@@ -80,26 +77,22 @@ class JaumKeyTouchListener(
     }
 
     private fun track(currentX: Float, currentY: Float): Boolean {
-        val distance = sqrt(
-            (currentX - startX).pow(2) + (currentY - startY).pow(2)
-        )
-        longest = max(longest, distance)
-        if (distance >= threshold) {
-            val degree = (atan2(currentY - startY, currentX - startX) * 180f) / PI
-            startX = currentX
-            startY = currentY
-            if (firstAngle == null) firstAngle = degree
-            sentenceAngles?.add(degree)
-            val (direction, nearby) = angles.classify(degree)
-            if (tracking) {
-                if (path.size < 32 && path.lastOrNull() != direction) path.add(direction)
-                if (nearby != null) boundary = listOf(direction, nearby).sortedBy { it.ordinal }
-                    .joinToString(" / ") { it.arrow }
-            }
-            moeumGestureProcessor.appendMoeum(direction.vowel)
-            return true
+        val processor = gesture ?: return false
+        val degree = processor.update(currentX, currentY) ?: return false
+        if (processor.steps == 1) {
+            firstAngle = degree
+            sentenceAngles?.clear()
+            path.clear()
+            boundary = null
         }
-        return false
+        sentenceAngles?.add(degree)
+        if (tracking) {
+            val (direction, nearby) = angles.classify(degree)
+            if (path.size < 32 && path.lastOrNull() != direction) path.add(direction)
+            if (nearby != null) boundary = listOf(direction, nearby).sortedBy { it.ordinal }
+                .joinToString(" / ") { it.arrow }
+        }
+        return true
     }
 
     private fun trackEvent(view: View, event: MotionEvent, showPreview: Boolean) {
@@ -108,7 +101,7 @@ class JaumKeyTouchListener(
             if (track(event.getHistoricalX(i), event.getHistoricalY(i))) changed = true
         }
         if (track(event.x, event.y)) changed = true
-        if (changed && showPreview) moeumGestureProcessor.previewMoeum()?.let { preview(view, it) }
+        if (changed && showPreview) gesture?.vowel?.let { preview(view, it) }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -117,15 +110,12 @@ class JaumKeyTouchListener(
             MotionEvent.ACTION_DOWN -> {
                 val hand = (view as EditableKey).inputHand
                 angles = prefs.keyAngles(view.context.keyboardProfile, key, hand)
-                threshold = prefs.keyDistance(view.context.keyboardProfile, key, hand) * view.resources.displayMetrics.density
-                startX = motionEvent.x
-                startY = motionEvent.y
-                moeumGestureProcessor.clear()
+                threshold = view.context.keyDistancePx(view.context.keyboardProfile, key, hand)
+                gesture = MoeumGestureProcessor(motionEvent.x, motionEvent.y, angles, threshold)
                 tracking = collectStatistics()
                 sentenceAngles = if ((view as EditableKey).sentenceReceiver != null) mutableListOf() else null
                 firstAngle = null
                 path.clear()
-                longest = 0f
                 boundary = null
                 if (tracking) {
                     val x = motionEvent.x / view.width
@@ -140,12 +130,14 @@ class JaumKeyTouchListener(
             MotionEvent.ACTION_CANCEL -> {
                 sentenceAngles = null
                 dismissPreview()
-                moeumGestureProcessor.clear()
+                gesture = null
             }
             MotionEvent.ACTION_UP -> {
                 trackEvent(view, motionEvent, false)
                 dismissPreview()
-                val vowel = moeumGestureProcessor.resolveMoeumList()
+                val vowel = gesture?.vowel
+                val longest = gesture?.longest ?: 0f
+                gesture = null
                 val editable = view as EditableKey
                 sentenceAngles?.let { editable.sentenceReceiver?.invoke(key, it, vowel, editable.reachDp) }
                 sentenceAngles = null
@@ -154,7 +146,7 @@ class JaumKeyTouchListener(
                 val stroke = if (tracking && collectStatistics()) {
                     KeyStroke(key, view.context.keyboardProfile, edge, boundary, path.toList(),
                         path.isEmpty() && longest >= threshold * .75f, view.left + view.width / 2,
-                        view.top + view.height / 2, view.width, view.height, motionEvent.eventTime, editable.layoutScope)
+                        view.top + view.height / 2, view.width, view.height, motionEvent.eventTime, editable.layoutScope, vowel)
                 } else null
                 view.sendKeyMessage(StringKeyMessage(key, stroke))
                 vowel?.let { view.sendKeyMessage(StringKeyMessage(it, gestureContinuation = true)) }

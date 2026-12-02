@@ -3,7 +3,6 @@ package pe.aioo.openmoa.stats
 import android.content.Context
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
-import pe.aioo.openmoa.hangul.MoeumGestureProcessor
 import pe.aioo.openmoa.hangul.SwipeDirection
 import kotlin.math.abs
 
@@ -12,7 +11,7 @@ data class KeyStroke(
     val key: String, val profile: String, val edge: String?, val boundary: String?,
     val path: List<SwipeDirection>, val shortStroke: Boolean,
     val x: Int, val y: Int, val width: Int, val height: Int,
-    val time: Long, val layoutScope: String? = null
+    val time: Long, val layoutScope: String? = null, val vowel: String? = null
 ) {
     fun correction(next: KeyStroke): String? {
         if (profile != next.profile || layoutScope != next.layoutScope) return null
@@ -26,13 +25,10 @@ data class KeyStroke(
                 "아래" -> next.y > y
                 else -> false
             }
-            return if (adjacent && towardEdge && path == next.path) "$key $edge → ${next.key}" else null
+            return if (adjacent && towardEdge && path == next.path && vowel == next.vowel) "$key $edge → ${next.key}" else null
         }
         if (path == next.path) return null
-        fun vowel(directions: List<SwipeDirection>) = MoeumGestureProcessor().apply {
-            directions.forEach { appendMoeum(it.vowel) }
-        }.previewMoeum()
-        if (vowel(path) == vowel(next.path)) return null
+        if (vowel == next.vowel) return null
         if (path.size > next.path.size && next.path.isNotEmpty() && path.take(next.path.size) == next.path)
             return "$key 추가 획을 줄여 재입력"
         if (path.isEmpty() || next.path.isEmpty()) return "$key 탭 ↔ 긋기"

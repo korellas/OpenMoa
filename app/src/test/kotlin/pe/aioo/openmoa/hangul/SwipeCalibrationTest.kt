@@ -20,6 +20,8 @@ class SwipeCalibrationTest {
 
     @Test fun distanceRecommendationSeparatesTapsAndSwipesAcrossResumedRounds() {
         val samples = listOf(0f, 18f, 4f, 20f).let { it + it + it + it }
+        assertEquals(9, separatingDistance(9f, 10f))
+        assertNull(separatingDistance(9.5f, 10f))
         assertNull(LengthCalibration(samples.dropLast(1)).recommendation())
         val threshold = LengthCalibration(samples).recommendation()!!
         assertTrue(threshold in 5..18)
@@ -51,11 +53,17 @@ class SwipeCalibrationTest {
     @Test fun exercisesCoverEveryNonBasicVowelAndTheirShownPathsCompose() {
         assertEquals("ㅐㅑㅒㅔㅕㅖㅘㅙㅚㅛㅝㅞㅟㅠㅢ".toSet(), vowelExercises.map { it.vowel.single() }.toSet())
         for (exercise in vowelExercises) {
-            val processor = MoeumGestureProcessor()
+            val processor = MoeumGestureProcessor(0f, 0f, SwipeAngles.twoHand(), 16f)
+            var x = 0f
+            var y = 0f
             for (arrow in exercise.route.split(" ")) {
-                processor.appendMoeum(SwipeDirection.values().single { it.arrow == arrow }.vowel)
+                val direction = SwipeDirection.values().single { it.arrow == arrow }
+                val radians = Math.toRadians(direction.ordinal * 45.0)
+                x += kotlin.math.round(40 * kotlin.math.cos(radians)).toFloat()
+                y += kotlin.math.round(40 * kotlin.math.sin(radians)).toFloat()
+                processor.update(x, y)
             }
-            assertEquals(exercise.route, exercise.vowel, processor.resolveMoeumList())
+            assertEquals(exercise.route, exercise.vowel, processor.vowel)
             val syllable = HangulAssembler().apply { appendJamo(exercise.key); appendJamo(exercise.vowel) }
             assertEquals(exercise.syllable, syllable.getUnresolved())
         }

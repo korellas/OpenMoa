@@ -55,6 +55,7 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
     private var originY = 0f
     private var reach = 0f
     private val ink = android.graphics.Rect()
+    private var dragSlop = 0f
     private var forwarded = false
     private var consumedHold = false
     var editing = false
@@ -223,6 +224,11 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 cancelHold()
+                val label = defaultLabel
+                val distance = if (label.length == 1 && label[0] in 'ㄱ'..'ㅎ')
+                    context.keyDistancePx(board.profile, label, inputHand)
+                else prefs.keyDistance(board.profile, label, inputHand) * density
+                dragSlop = minOf(ViewConfiguration.get(context).scaledTouchSlop.toFloat(), distance)
                 down = MotionEvent.obtain(event)
                 isPressed = true
                 performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_PRESS)
@@ -234,7 +240,7 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
                     trackHold(event)
                     return true
                 }
-                if (!forwarded && reach >= minOf(ViewConfiguration.get(context).scaledTouchSlop.toFloat(), prefs.keyDistance(board.profile, defaultLabel, inputHand) * density)) {
+                if (!forwarded && reach >= dragSlop) {
                     removeCallbacks(longPress)
                     forwarded = true
                     super.dispatchTouchEvent(start)

@@ -62,6 +62,7 @@ class MoaSettingsActivity : KeyboardSettingsScreen() {
         if (!anglePage) {
             val lengths = mapOf(10 to "짧게", 16 to "일반", 24 to "길게")
             val distance = prefs.keyDistance(keyboardProfile, "*")
+            val distanceDp = keyDistanceDp(keyboardProfile, "*", prefs.calibrationHand()).roundToInt()
             fun option(title: String, value: String, click: () -> Unit) {
                 column.addView(Button(this).apply {
                     text = "$title   ·   $value"
@@ -71,7 +72,7 @@ class MoaSettingsActivity : KeyboardSettingsScreen() {
                 }, -1, dp(64))
             }
             option("긋기 각도", preset.label + if (prefs.contains(angleKey)) " · 문장 보정 적용 중" else "") { anglePage = true; render() }
-            option("긋기 길이", "${distance} dp · " + if (prefs.contains(lengthKey)) "문장 보정 적용 중" else (lengths[distance] ?: "직접 설정")) {
+            option("긋기 길이", "$distanceDp dp · " + if (prefs.contains(lengthKey)) "문장 보정 적용 중" else (lengths[distance] ?: "직접 설정")) {
                 AlertDialog.Builder(this).setTitle("긋기 길이")
                     .setSingleChoiceItems(lengths.values.toTypedArray(), lengths.keys.indexOf(distance)) { dialog, i ->
                         prefs.edit().remove(lengthKey).putInt("gestureDistance", lengths.keys.elementAt(i)).apply()

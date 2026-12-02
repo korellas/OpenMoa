@@ -72,8 +72,8 @@ internal class SentenceCalibration(strokes: List<SentenceStroke>,
         if (taps.size < 8 || swipes.size < 8) return null
         val tap = taps.take(taps.size * 3 / 4).max()
         val swipe = swipes.take(swipes.size * 3 / 4).min()
-        val value = ((tap + swipe) / 2).roundToInt().coerceAtLeast(1)
-        return value.takeIf { it > tap && it <= swipe && taps.drop(taps.size * 3 / 4).all { v -> v < it } &&
-            swipes.drop(swipes.size * 3 / 4).all { v -> v >= it } }
+        val value = separatingDistance(tap, swipe) ?: return null
+        return value.takeIf { taps.drop(taps.size * 3 / 4).all { v -> v <= it } &&
+            swipes.drop(swipes.size * 3 / 4).all { v -> v > it } }
     }
 }

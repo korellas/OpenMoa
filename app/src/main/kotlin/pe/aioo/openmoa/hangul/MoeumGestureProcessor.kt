@@ -1,158 +1,102 @@
 package pe.aioo.openmoa.hangul
 
-class MoeumGestureProcessor {
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
 
-    private val moeumList = arrayListOf<String>()
+internal class MoeumGestureProcessor(
+    startX: Float, startY: Float,
+    private val angles: SwipeAngles,
+    private val threshold: Float,
+) {
+    private val originX = startX.toInt()
+    private val originY = startY.toInt()
+    private var baseX = originX
+    private var baseY = originY
+    private var lastSector = -1
+    private var state: VowelNode? = null
+    val vowel get() = state?.vowel
+    var steps = 0
+        private set
+    var longest = 0f
+        private set
 
-    fun appendMoeum(moeum: String) {
-        moeumList.add(moeum)
-    }
-
-    fun clear() {
-        moeumList.clear()
-    }
-
-    fun resolveMoeumList(): String? = previewMoeum().also { clear() }
-
-    fun previewMoeum(): String? {
-        var moeum: String? = null
-        for (nextMoeum in moeumList) {
-            moeum = when (moeum) {
-                "ㅏ" -> when (nextMoeum) {
-                    "ㅓ", "ㅡL", "ㅣL" -> "ㅐ"
-                    else -> moeum
-                }
-                "ㅐ" -> when (nextMoeum) {
-                    "ㅏ" -> "ㅑ"
-                    // non-strict
-                    "ㅡR", "ㅣR" -> "ㅑ"
-                    else -> moeum
-                }
-                "ㅑ" -> when (nextMoeum) {
-                    "ㅓ" -> "ㅒ"
-                    // non-strict
-                    "ㅡL", "ㅣL" -> "ㅒ"
-                    else -> moeum
-                }
-                "ㅓ" -> when (nextMoeum) {
-                    "ㅏ", "ㅡR", "ㅣR" -> "ㅔ"
-                    else -> moeum
-                }
-                "ㅔ" -> when (nextMoeum) {
-                    "ㅓ" -> "ㅕ"
-                    // non-strict
-                    "ㅡL", "ㅣL" -> "ㅕ"
-                    else -> moeum
-                }
-                "ㅕ" -> when (nextMoeum) {
-                    "ㅏ" -> "ㅖ"
-                    // non-strict
-                    "ㅡR", "ㅣR" -> "ㅖ"
-                    else -> moeum
-                }
-                "ㅗ" -> when (nextMoeum) {
-                    "ㅏ" -> "ㅘ"
-                    "ㅜ" -> "ㅚ"
-                    // non-strict
-                    "ㅡL", "ㅡR" -> "ㅚ"
-                    else -> moeum
-                }
-                "ㅘ" -> when (nextMoeum) {
-                    "ㅓ", "ㅡL", "ㅣL" -> "ㅙ"
-                    "ㅗ" -> "ㅛ"
-                    else -> moeum
-                }
-                "ㅚ" -> when (nextMoeum) {
-                    "ㅏ" -> "ㅘ"
-                    "ㅗ" -> "ㅛ"
-                    // non-strict
-                    "ㅓ" -> "ㅕ"
-                    "ㅣL", "ㅣR" -> "ㅛ"
-                    else -> moeum
-                }
-                "ㅜ" -> when (nextMoeum) {
-                    "ㅓ" -> "ㅝ"
-                    "ㅗ" -> "ㅟ"
-                    // non-strict
-                    "ㅣL", "ㅣR" -> "ㅟ"
-                    else -> moeum
-                }
-                "ㅝ" -> when (nextMoeum) {
-                    "ㅏ", "ㅡR", "ㅣR" -> "ㅞ"
-                    "ㅜ" -> "ㅠ"
-                    else -> moeum
-                }
-                "ㅟ" -> when (nextMoeum) {
-                    "ㅓ" -> "ㅝ"
-                    "ㅜ" -> "ㅠ"
-                    // non-strict
-                    "ㅏ" -> "ㅑ"
-                    "ㅡL", "ㅡR" -> "ㅠ"
-                    else -> moeum
-                }
-                "ㅡL" -> when (nextMoeum) {
-                    "ㅏ", "ㅜ" -> "ㅡLㅜ"
-                    "ㅓ", "ㅗ" -> "ㅡLㅓ"
-                    "ㅣL", "ㅣR" -> "ㅢ"
-                    else -> moeum
-                }
-                "ㅡLㅓ" -> when (nextMoeum) {
-                    "ㅓ", "ㅗ" -> "ㅓ"
-                    "ㅣL", "ㅣR" -> "ㅢ"
-                    else -> moeum
-                }
-                "ㅡLㅜ" -> when (nextMoeum) {
-                    "ㅏ", "ㅜ" -> "ㅜ"
-                    "ㅣL", "ㅣR" -> "ㅢ"
-                    else -> moeum
-                }
-                "ㅡR" -> when (nextMoeum) {
-                    "ㅏ", "ㅗ" -> "ㅡRㅏ"
-                    "ㅓ", "ㅜ" -> "ㅡRㅜ"
-                    "ㅣL", "ㅣR" -> "ㅢ"
-                    else -> moeum
-                }
-                "ㅡRㅏ" -> when (nextMoeum) {
-                    "ㅏ", "ㅗ" -> "ㅏ"
-                    "ㅣL", "ㅣR" -> "ㅢ"
-                    else -> moeum
-                }
-                "ㅡRㅜ" -> when (nextMoeum) {
-                    "ㅓ", "ㅜ" -> "ㅜ"
-                    "ㅣL", "ㅣR" -> "ㅢ"
-                    else -> moeum
-                }
-                "ㅣL" -> when (nextMoeum) {
-                    "ㅏ", "ㅗ" -> "ㅣLㅗ"
-                    "ㅓ", "ㅜ" -> "ㅣLㅓ"
-                    else -> moeum
-                }
-                "ㅣLㅓ" -> when (nextMoeum) {
-                    "ㅓ", "ㅜ" -> "ㅓ"
-                    else -> moeum
-                }
-                "ㅣLㅗ" -> when (nextMoeum) {
-                    "ㅏ", "ㅗ" -> "ㅗ"
-                    else -> moeum
-                }
-                "ㅣR" -> when (nextMoeum) {
-                    "ㅏ", "ㅜ" -> "ㅣRㅏ"
-                    "ㅓ", "ㅗ" -> "ㅣRㅗ"
-                    else -> moeum
-                }
-                "ㅣRㅏ" -> when (nextMoeum) {
-                    "ㅏ", "ㅜ" -> "ㅏ"
-                    else -> moeum
-                }
-                "ㅣRㅗ" -> when (nextMoeum) {
-                    "ㅓ", "ㅗ" -> "ㅗ"
-                    else -> moeum
-                }
-                null -> nextMoeum
-                else -> moeum
-            }
+    /** Returns the accepted leg's angle in screen coordinates (right = zero). */
+    fun update(x: Float, y: Float): Double? {
+        val px = x.toInt()
+        val py = y.toInt()
+        val dx = px - baseX
+        val dy = py - baseY
+        if (dx == 0 && dy == 0) return null
+        val distance = hypot(dx.toDouble(), dy.toDouble())
+        longest = maxOf(longest, distance.toFloat())
+        var angle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble()))
+        var sector = angles.sector(angle)
+        if (sector == lastSector) {
+            baseX = px
+            baseY = py
+            return null
         }
-        return moeum?.substring(0, 1)
+        if (distance <= threshold) return null
+        baseX = px
+        baseY = py
+        val gap = abs(sector - lastSector)
+        if (steps == 1 && minOf(gap, 16 - gap) < 3) {
+            angle = Math.toDegrees(atan2((py - originY).toDouble(), (px - originX).toDouble()))
+            sector = angles.sector(angle)
+            state = null
+            steps = 0
+        }
+        val bit = 1 shl sector
+        val current = state
+        val next = if (current == null || current.restart and bit != 0) firstVowels[sector]
+            else current.next.firstOrNull { (mask, _) -> mask and bit != 0 }?.second ?: return null
+        state = next
+        lastSector = sector
+        steps++
+        return angle
     }
-
 }
+
+// Each bit is a clockwise sector starting just clockwise of up (bit 0).
+// A restart selects a first vowel again. Shared suffixes need only one node.
+private class VowelNode(val vowel: String, val restart: Int = 0, vararg val next: Pair<Int, VowelNode>)
+private val yae = VowelNode("ㅒ")
+private val ya = VowelNode("ㅑ", 0, 0x7e00 to yae)
+private val ae = VowelNode("ㅐ", 0, 0x007e to ya)
+private val aClockwise = VowelNode("ㅏ", 0x0020, 0xff81 to ae)
+private val aCounterclockwise = VowelNode("ㅏ", 0x0004, 0xff81 to ae)
+private val ye = VowelNode("ㅖ")
+private val yeo = VowelNode("ㅕ", 0, 0x007e to ye)
+private val e = VowelNode("ㅔ", 0, 0x7e00 to yeo)
+private val eoClockwise = VowelNode("ㅓ", 0x2000, 0x81ff to e)
+private val eoCounterclockwise = VowelNode("ㅓ", 0x0200, 0x81ff to e)
+private val yo = VowelNode("ㅛ")
+private val wae = VowelNode("ㅙ", 0, 0x8007 to yo)
+private val wa = VowelNode("ㅘ", 0, 0x1f00 to wae, 0x8005 to yo)
+private val oe = VowelNode("ㅚ", 0, 0x0018 to wa, 0x3800 to yeo, 0xc007 to yo)
+private val oClockwise = VowelNode("ㅗ", 0x0006, 0x0018 to wa, 0x05e0 to oe)
+private val oCounterclockwise = VowelNode("ㅗ", 0x4000, 0x0018 to wa, 0x07e0 to oe)
+private val we = VowelNode("ㅞ")
+private val wo = VowelNode("ㅝ", 0, 0x007f to we)
+private val yu = VowelNode("ㅠ")
+private val wi = VowelNode("ㅟ", 0, 0x1800 to wo, 0x07e0 to yu)
+private val uClockwise = VowelNode("ㅜ", 0x0200, 0x1800 to wo, 0xe007 to wi)
+private val uCounterclockwise = VowelNode("ㅜ", 0x0040, 0x1800 to wo, 0xe007 to wi)
+private val iNorthEastClockwise = VowelNode("ㅣ", 0x0008, 0x1f00 to ae, 0x0080 to oe)
+private val iNorthEastCounterclockwise = VowelNode("ㅣ", 0, 0x1c00 to ae, 0x0380 to oe, 0x0020 to wa)
+private val iNorthWestClockwise = VowelNode("ㅣ", 0x8000, 0x0018 to wa, 0x01e0 to oe)
+private val iNorthWestCounterclockwise = VowelNode("ㅣ", 0x1000, 0x0078 to e)
+private val uiFromRight = VowelNode("ㅢ", 0, 0x0038 to ya, 0x01c0 to yu)
+private val euSouthEastClockwise = VowelNode("ㅡ", 0x0080, 0x1800 to wo, 0x0001 to wi, 0xe000 to uiFromRight)
+private val euSouthEastCounterclockwise = VowelNode("ㅡ", 0x0010, 0xf000 to uiFromRight, 0x0800 to ae)
+private val uiFromLeft = VowelNode("ㅢ", 0, 0x1c00 to yeo, 0x0380 to yu)
+private val euSouthWestClockwise = VowelNode("ㅡ", 0x0900, 0x0010 to e, 0x000f to uiFromLeft)
+private val euSouthWestCounterclockwise = VowelNode("ㅡ", 0x0180, 0x000f to uiFromLeft, 0x3000 to wo, 0x8000 to wi)
+
+private val firstVowels = arrayOf(
+    oClockwise, iNorthEastCounterclockwise, iNorthEastClockwise, aCounterclockwise,
+    aClockwise, euSouthEastCounterclockwise, euSouthEastClockwise, uCounterclockwise,
+    uClockwise, euSouthWestCounterclockwise, euSouthWestClockwise, eoCounterclockwise,
+    eoClockwise, iNorthWestCounterclockwise, iNorthWestClockwise, oCounterclockwise
+)

@@ -29,13 +29,13 @@ class SwipeDirectionTest {
 
     @Test fun correctionNeedsRelatedKeysOrGestures() {
         val stroke = KeyStroke("ㄱ", "compact", "오른쪽", null, listOf(SwipeDirection.RIGHT),
-            false, 50, 50, 50, 50, 0)
+            false, 50, 50, 50, 50, 0, vowel = "ㅏ")
         assertNull(stroke.correction(stroke))
         assertNotNull(stroke.correction(stroke.copy(key = "ㅅ", x = 100)))
         assertNull(stroke.correction(stroke.copy(key = "ㅅ", x = 200)))
-        assertNotNull(stroke.correction(stroke.copy(path = listOf(SwipeDirection.UP_RIGHT))))
+        assertNotNull(stroke.correction(stroke.copy(path = listOf(SwipeDirection.UP_RIGHT), vowel = "ㅣ")))
         assertNull(stroke.correction(stroke.copy(path = listOf(SwipeDirection.LEFT))))
         assertNull(stroke.copy(path = listOf(SwipeDirection.RIGHT, SwipeDirection.UP)).correction(stroke))
-        assertNotNull(stroke.copy(path = listOf(SwipeDirection.RIGHT, SwipeDirection.LEFT)).correction(stroke))
+        assertNotNull(stroke.copy(path = listOf(SwipeDirection.RIGHT, SwipeDirection.LEFT), vowel = "ㅐ").correction(stroke))
     }
 }

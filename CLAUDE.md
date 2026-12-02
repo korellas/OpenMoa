@@ -40,7 +40,7 @@ CI는 GitHub Actions에서 JDK 21 + Ubuntu 환경으로 `testDebugUnitTest`를 �
 
 - `HangulAssembler`: 자음·모음 조합, 복합 자음/모음 처리, 아래아(ㆍ, ᆢ) 사용.
 - HangulParser 라이브러리(소스 포함)를 활용해 유효성 검증
-- `MoeumGestureProcessor`: 8방향 제스처 시퀀스를 모음으로 변환
+- `MoeumGestureProcessor`: 연속 터치 좌표를 16방향으로 분류하고 현재 모음 상태에서 다음 획을 판정
 
 **3. 뷰 레이어 (`view/`)**
 
@@ -53,7 +53,7 @@ CI는 GitHub Actions에서 JDK 21 + Ubuntu 환경으로 `testDebugUnitTest`를 �
 **4. 터치 리스너 계층**
 
 - `BaseKeyTouchListener` (추상): 모든 리스너의 기반
-- `JaumKeyTouchListener`: 자음 키 + 제스처 감지 (`atan2` 각도 계산, 50px 임계값)
+- `JaumKeyTouchListener`: 자음 키의 터치 이력을 모음 판정기에 전달하고 미리보기와 손을 뗄 때의 입력을 처리
 - `FunctionalKeyTouchListener`: 상태 변경 키 (shift, 모드 전환)
 - `SimpleKeyTouchListener`: 단순 단일 동작 키
 - `CrossKeyTouchListener`: 방향키
@@ -61,7 +61,7 @@ CI는 GitHub Actions에서 JDK 21 + Ubuntu 환경으로 `testDebugUnitTest`를 �
 
 ### 한글 입력 플로우
 
-1. 사용자가 자음 키 누름 → `JaumKeyTouchListener`가 드래그 방향 감지
+1. 사용자가 자음 키 누름 → `JaumKeyTouchListener`가 키에 적용할 각도와 거리 설정을 읽음
 2. `MoeumGestureProcessor`가 제스처 시퀀스 → 모음 결정
 3. `HangulAssembler`가 자음+모음 조합 → 조합 중 문자 표시
 4. 다음 자음 입력 또는 액션 키 → 문자 확정 후 InputConnection 전달

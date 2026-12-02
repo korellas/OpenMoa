@@ -87,7 +87,7 @@ internal data class VowelExercise(val syllable: String, val key: String, val vow
 
 internal val vowelExercises = listOf(
     VowelExercise("쇄", "ㅅ", "ㅙ", "↑ → ←"), VowelExercise("궤", "ㄱ", "ㅞ", "↓ ← →"),
-    VowelExercise("의", "ㅇ", "ㅢ", "↘ ↗"), VowelExercise("쾌", "ㅋ", "ㅙ", "↑ → ←"),
+    VowelExercise("의", "ㅇ", "ㅢ", "↘ ↖"), VowelExercise("쾌", "ㅋ", "ㅙ", "↑ → ←"),
     VowelExercise("과", "ㄱ", "ㅘ", "↑ →"), VowelExercise("쇠", "ㅅ", "ㅚ", "↑ ↓"),
     VowelExercise("워", "ㅇ", "ㅝ", "↓ ←"), VowelExercise("귀", "ㄱ", "ㅟ", "↓ ↑"),
     VowelExercise("개", "ㄱ", "ㅐ", "→ ←"), VowelExercise("야", "ㅇ", "ㅑ", "→ ← →"),
@@ -106,14 +106,17 @@ internal class LengthCalibration(saved: List<Float> = emptyList()) {
 
     fun recommendation(): Int? {
         if (!complete) return null
-        val tap = taps.max()
-        val swipe = swipes.min()
-        // A rounded threshold must still separate every observed tap and stroke.
-        val threshold = ((tap + swipe) / 2).roundToInt().coerceAtLeast(1)
-        return threshold.takeIf { it > tap && it <= swipe }
+        return separatingDistance(taps.max(), swipes.min())
     }
 
     companion object { const val ROUNDS = 8 }
+}
+
+// A tap may reach the threshold. A recognized swipe must exceed it.
+internal fun separatingDistance(tap: Float, swipe: Float): Int? {
+    val midpoint = ((tap + swipe) / 2).roundToInt().coerceAtLeast(1)
+    val threshold = minOf(midpoint, kotlin.math.ceil(swipe).toInt() - 1)
+    return threshold.takeIf { it >= 1 && it >= tap && it < swipe }
 }
 
 internal fun syllable(key: String, vowel: String?) = HangulAssembler().run {
