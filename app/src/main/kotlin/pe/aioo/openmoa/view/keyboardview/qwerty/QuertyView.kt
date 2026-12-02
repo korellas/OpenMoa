@@ -35,8 +35,7 @@ class QuertyView : ConstraintLayout {
     private lateinit var binding: QuertyViewBinding
 
     private fun init() {
-        inflate(context, R.layout.querty_view, this)
-        binding = QuertyViewBinding.bind(this)
+        binding = QuertyViewBinding.inflate(android.view.LayoutInflater.from(context), this, true)
         setShiftStatus(ShiftKeyStatus.DISABLED, true)
         setOnTouchListeners()
     }
@@ -124,6 +123,8 @@ class QuertyView : ConstraintLayout {
                     context, SpecialKeyMessage(SpecialKey.HANJA_NUMBER_PUNCTUATION)
                 )
             )
+            slashKey.setOnTouchListener(SimpleKeyTouchListener(context, StringKeyMessage("/")))
+            splitSpaceKey.setOnTouchListener(SimpleKeyTouchListener(context, StringKeyMessage(" ")))
             spaceKey.setOnTouchListener(SimpleKeyTouchListener(context, StringKeyMessage(" ")))
             commaQuestionDotExclamationKey.setOnTouchListener(
                 CrossKeyTouchListener(

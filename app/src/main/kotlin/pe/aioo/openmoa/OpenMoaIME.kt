@@ -1,20 +1,16 @@
 package pe.aioo.openmoa
 
+import pe.aioo.openmoa.config.keyboardHeightPx
 import android.annotation.SuppressLint
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.content.res.Configuration
-import android.graphics.Color
 import android.graphics.drawable.Icon
 import android.inputmethodservice.InputMethodService
-import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.text.InputType
 import android.util.Size
-import android.view.ContextThemeWrapper
+import android.content.SharedPreferences
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
@@ -32,27 +28,74 @@ import androidx.autofill.inline.common.ViewStyle
 import androidx.autofill.inline.v1.InlineSuggestionUi
 import androidx.core.content.ContextCompat
 import androidx.core.view.isEmpty
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
-import com.google.android.material.color.DynamicColors
+import pe.aioo.openmoa.config.keyboardContext
+import pe.aioo.openmoa.config.keyboardPreferences
 import com.google.android.material.color.MaterialColors
-import org.koin.core.component.KoinComponent
-import org.koin.core.component.inject
+import pe.aioo.openmoa.stats.InputStatistics
+import pe.aioo.openmoa.config.keyboardProfile
 import pe.aioo.openmoa.config.Config
 import pe.aioo.openmoa.databinding.OpenMoaImeBinding
 import pe.aioo.openmoa.hangul.HangulAssembler
 import pe.aioo.openmoa.view.keyboardview.*
 import pe.aioo.openmoa.view.keyboardview.qwerty.QuertyView
+import pe.aioo.openmoa.view.message.BaseKeyMessage
+import pe.aioo.openmoa.view.message.LiteralKeyMessage
+import pe.aioo.openmoa.view.message.SpecialKeyMessage
+import pe.aioo.openmoa.view.message.StringKeyMessage
 import pe.aioo.openmoa.view.message.SpecialKey
-import java.io.Serializable
 import kotlin.math.roundToInt
 
-class OpenMoaIME : InputMethodService(), KoinComponent {
+class OpenMoaIME : InputMethodService() {
 
     private lateinit var binding: OpenMoaImeBinding
-    private lateinit var broadcastReceiver: BroadcastReceiver
     private lateinit var keyboardViews: Map<IMEMode, View>
+    private val clipboardHistory by lazy { ClipboardHistory(this) }
+    private var insertPanel: pe.aioo.openmoa.view.InsertPanel? = null
+    private val clipListener = android.content.ClipboardManager.OnPrimaryClipChangedListener { captureClipboard() }
+
+    private fun captureClipboard() {
+        val info = currentInputEditorInfo
+        if (clipboardHistory.capture(InputStatistics.allowed(info))) insertPanel?.refreshClips()
+    }
+
+    private fun showInsertPanel(images: Boolean) {
+        finishComposing()
+        captureClipboard()
+        val connection = currentInputConnection ?: return
+        lateinit var panel: pe.aioo.openmoa.view.InsertPanel
+        panel = pe.aioo.openmoa.view.InsertPanel(themedContext ?: this, clipboardHistory, images,
+            imageTypes = currentInputEditorInfo?.contentMimeTypes.orEmpty().toList(),
+            insertImage = { uri, mime ->
+                val description = android.content.ClipDescription("ImgBB 사진", arrayOf(mime))
+                val accepted = insertPanel === panel && currentInputConnection === connection && isInputViewShown &&
+                    currentInputEditorInfo?.contentMimeTypes.orEmpty().any(description::hasMimeType) &&
+                    connection.commitContent(android.view.inputmethod.InputContentInfo(uri, description, null),
+                        android.view.inputmethod.InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null)
+                if (accepted) setKeyboard(imeMode)
+                accepted
+            },
+            capture = ::captureClipboard,
+            insert = { value ->
+                currentInputConnection?.commitText(value, 1)
+                setKeyboard(imeMode)
+                setShiftAutomatically()
+            },
+            pasteCurrent = {
+                currentInputConnection?.performContextMenuAction(android.R.id.paste)
+                setKeyboard(imeMode)
+            },
+            close = { setKeyboard(imeMode) })
+        binding.keyboardFrameLayout.setKeyboardView(panel)
+        insertPanel = panel
+    }
+
+    private val statistics by lazy { InputStatistics(this) }
+    private fun collectsStatistics() = isInputViewShown && keyboardPreferences.getBoolean("statistics", false) &&
+        InputStatistics.allowed(currentInputEditorInfo)
+
+    private var preferencesChanged = false
+    private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> preferencesChanged = true }
     private var themedContext: Context? = null
-    private val config: Config by inject()
     private val hangulAssembler = HangulAssembler()
     private var imeMode = IMEMode.IME_KO
     private var previousImeMode = IMEMode.IME_KO
@@ -62,16 +105,6 @@ class OpenMoaIME : InputMethodService(), KoinComponent {
         currentInputConnection?.finishComposingText()
         hangulAssembler.clear()
         composingText = ""
-    }
-
-    private inline fun <reified T : Serializable> getKeyFromIntent(intent: Intent): T? {
-        val extra = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getSerializableExtra(EXTRA_NAME, Serializable::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            intent.getSerializableExtra(EXTRA_NAME)
-        }
-        return extra as? T
     }
 
     private fun sendKeyDownUpEvent(keyCode: Int, metaState: Int = 0, withShift: Boolean = false) {
@@ -122,237 +155,261 @@ class OpenMoaIME : InputMethodService(), KoinComponent {
 
     override fun onCreate() {
         super.onCreate()
-        broadcastReceiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                val key = getKeyFromIntent<String>(intent)
-                    ?: getKeyFromIntent<SpecialKey>(intent)
-                    ?: return
-                val beforeComposingText = composingText
+        clipboardHistory.manager.addPrimaryClipChangedListener(clipListener)
+        keyboardPreferences.registerOnSharedPreferenceChangeListener(preferenceListener)
+    }
+
+    private fun handleKeyMessage(message: BaseKeyMessage) {
+        val connection = currentInputConnection ?: return
+        val stroke = (message as? StringKeyMessage)?.stroke
+        when {
+            !collectsStatistics() -> statistics.resetSession()
+            stroke != null -> statistics.stroke(stroke)
+            message is SpecialKeyMessage && message.key == SpecialKey.BACKSPACE -> statistics.backspace(SystemClock.uptimeMillis())
+            (message as? StringKeyMessage)?.gestureContinuation != true -> statistics.resetSession()
+        }
+        val beforeComposingText = composingText
+        when (message) {
+            is LiteralKeyMessage -> {
+                finishComposing()
+                connection.commitText(message.text, 1)
+                setShiftAutomatically()
+                return
+            }
+            is SpecialKeyMessage -> {
+                val key = message.key
+                // Process for special key
                 when (key) {
-                    is SpecialKey -> {
-                        // Process for special key
-                        when (key) {
-                            SpecialKey.BACKSPACE -> {
-                                val unresolved = hangulAssembler.getUnresolved()
-                                if (unresolved != null) {
-                                    composingText = composingText.substring(
-                                        0, composingText.length - unresolved.length
-                                    )
-                                    hangulAssembler.removeLastJamo()
-                                    hangulAssembler.getUnresolved()?.let {
-                                        composingText += it
-                                    }
-                                } else {
-                                    if (composingText.isEmpty()) {
-                                        sendKeyDownUpEvent(KeyEvent.KEYCODE_DEL)
-                                    } else {
-                                        composingText = composingText.substring(
-                                            0, composingText.lastIndex
-                                        )
-                                    }
-                                }
-                            }
-                            SpecialKey.ENTER -> {
-                                finishComposing()
-                                val action = currentInputEditorInfo.imeOptions and (
-                                    EditorInfo.IME_MASK_ACTION or
-                                    EditorInfo.IME_FLAG_NO_ENTER_ACTION
-                                )
-                                when (action) {
-                                    EditorInfo.IME_ACTION_GO,
-                                    EditorInfo.IME_ACTION_NEXT,
-                                    EditorInfo.IME_ACTION_SEARCH,
-                                    EditorInfo.IME_ACTION_SEND,
-                                    EditorInfo.IME_ACTION_DONE -> {
-                                        currentInputConnection.performEditorAction(action)
-                                    }
-                                    else -> {
-                                        sendKeyDownUpEvent(KeyEvent.KEYCODE_ENTER)
-                                    }
-                                }
-                            }
-                            SpecialKey.LANGUAGE -> {
-                                setKeyboard(
-                                    when (imeMode) {
-                                        IMEMode.IME_KO -> IMEMode.IME_EN
-                                        IMEMode.IME_EN -> IMEMode.IME_KO
-                                        IMEMode.IME_KO_PUNCTUATION,
-                                        IMEMode.IME_KO_NUMBER,
-                                        IMEMode.IME_KO_ARROW,
-                                        IMEMode.IME_KO_PHONE,
-                                        IMEMode.IME_EMOJI -> IMEMode.IME_KO
-                                        IMEMode.IME_EN_PUNCTUATION,
-                                        IMEMode.IME_EN_NUMBER,
-                                        IMEMode.IME_EN_ARROW,
-                                        IMEMode.IME_EN_PHONE -> IMEMode.IME_EN
-                                    }
-                                )
-                            }
-                            SpecialKey.HANJA_NUMBER_PUNCTUATION -> {
-                                setKeyboard(
-                                    when (imeMode) {
-                                        IMEMode.IME_KO,
-                                        IMEMode.IME_KO_NUMBER,
-                                        IMEMode.IME_KO_ARROW,
-                                        IMEMode.IME_KO_PHONE,
-                                        IMEMode.IME_EMOJI -> IMEMode.IME_KO_PUNCTUATION
-                                        IMEMode.IME_EN,
-                                        IMEMode.IME_EN_NUMBER,
-                                        IMEMode.IME_EN_ARROW,
-                                        IMEMode.IME_EN_PHONE -> IMEMode.IME_EN_PUNCTUATION
-                                        IMEMode.IME_KO_PUNCTUATION -> IMEMode.IME_KO_NUMBER
-                                        IMEMode.IME_EN_PUNCTUATION -> IMEMode.IME_EN_NUMBER
-                                    }
-                                )
-                            }
-                            SpecialKey.ARROW -> {
-                                setKeyboard(
-                                    when (imeMode) {
-                                        IMEMode.IME_KO,
-                                        IMEMode.IME_KO_NUMBER,
-                                        IMEMode.IME_KO_PUNCTUATION,
-                                        IMEMode.IME_KO_ARROW,
-                                        IMEMode.IME_KO_PHONE,
-                                        IMEMode.IME_EMOJI -> IMEMode.IME_KO_ARROW
-                                        IMEMode.IME_EN,
-                                        IMEMode.IME_EN_NUMBER,
-                                        IMEMode.IME_EN_PUNCTUATION,
-                                        IMEMode.IME_EN_ARROW,
-                                        IMEMode.IME_EN_PHONE -> IMEMode.IME_EN_ARROW
-                                    }
-                                )
-                            }
-                            SpecialKey.ARROW_UP -> {
-                                if (!isTextEmpty()) {
-                                    sendKeyDownUpEvent(KeyEvent.KEYCODE_DPAD_UP)
-                                }
-                            }
-                            SpecialKey.ARROW_LEFT -> {
-                                if (!isTextEmpty()) {
-                                    sendKeyDownUpEvent(KeyEvent.KEYCODE_DPAD_LEFT)
-                                }
-                            }
-                            SpecialKey.ARROW_RIGHT -> {
-                                if (!isTextEmpty()) {
-                                    sendKeyDownUpEvent(KeyEvent.KEYCODE_DPAD_RIGHT)
-                                }
-                            }
-                            SpecialKey.ARROW_DOWN -> {
-                                if (!isTextEmpty()) {
-                                    sendKeyDownUpEvent(KeyEvent.KEYCODE_DPAD_DOWN)
-                                }
-                            }
-                            SpecialKey.COPY_ALL -> {
-                                sendKeyDownUpEvent(KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON)
-                                sendKeyDownUpEvent(KeyEvent.KEYCODE_C, KeyEvent.META_CTRL_ON)
-                            }
-                            SpecialKey.COPY -> {
-                                sendKeyDownUpEvent(KeyEvent.KEYCODE_C, KeyEvent.META_CTRL_ON)
-                            }
-                            SpecialKey.CUT_ALL -> {
-                                sendKeyDownUpEvent(KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON)
-                                sendKeyDownUpEvent(KeyEvent.KEYCODE_X, KeyEvent.META_CTRL_ON)
-                            }
-                            SpecialKey.CUT -> {
-                                sendKeyDownUpEvent(KeyEvent.KEYCODE_X, KeyEvent.META_CTRL_ON)
-                            }
-                            SpecialKey.HOME -> {
-                                sendKeyDownUpEvent(
-                                    KeyEvent.KEYCODE_MOVE_HOME, KeyEvent.META_CTRL_ON
-                                )
-                            }
-                            SpecialKey.END -> {
-                                sendKeyDownUpEvent(
-                                    KeyEvent.KEYCODE_MOVE_END, KeyEvent.META_CTRL_ON
-                                )
-                            }
-                            SpecialKey.DELETE -> {
-                                sendKeyDownUpEvent(KeyEvent.KEYCODE_DEL)
-                            }
-                            SpecialKey.PASTE -> {
-                                sendKeyDownUpEvent(KeyEvent.KEYCODE_V, KeyEvent.META_CTRL_ON)
-                            }
-                            SpecialKey.SELECT_ALL -> {
-                                sendKeyDownUpEvent(KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON)
-                            }
-                            SpecialKey.SELECT_ARROW_UP -> {
-                                if (!isTextEmpty()) {
-                                    sendKeyDownUpEvent(KeyEvent.KEYCODE_DPAD_UP, withShift = true)
-                                }
-                            }
-                            SpecialKey.SELECT_ARROW_LEFT -> {
-                                if (!isTextEmpty()) {
-                                    sendKeyDownUpEvent(KeyEvent.KEYCODE_DPAD_LEFT, withShift = true)
-                                }
-                            }
-                            SpecialKey.SELECT_ARROW_RIGHT -> {
-                                if (!isTextEmpty()) {
-                                    sendKeyDownUpEvent(
-                                        KeyEvent.KEYCODE_DPAD_RIGHT, withShift = true
-                                    )
-                                }
-                            }
-                            SpecialKey.SELECT_ARROW_DOWN -> {
-                                if (!isTextEmpty()) {
-                                    sendKeyDownUpEvent(KeyEvent.KEYCODE_DPAD_DOWN, withShift = true)
-                                }
-                            }
-                            SpecialKey.SELECT_END -> {
-                                sendKeyDownUpEvent(
-                                    KeyEvent.KEYCODE_MOVE_END, KeyEvent.META_CTRL_ON, true
-                                )
-                            }
-                            SpecialKey.SELECT_HOME -> {
-                                sendKeyDownUpEvent(
-                                    KeyEvent.KEYCODE_MOVE_HOME, KeyEvent.META_CTRL_ON, true
-                                )
-                            }
-                            SpecialKey.EMOJI -> {
-                                if (imeMode == IMEMode.IME_EMOJI) {
-                                    setKeyboard(previousImeMode)
-                                } else {
-                                    previousImeMode = imeMode
-                                    setKeyboard(IMEMode.IME_EMOJI)
-                                }
-                            }
-                        }
+                    SpecialKey.CLIPBOARD, SpecialKey.IMGBB -> {
+                        showInsertPanel(key == SpecialKey.IMGBB)
+                        return
                     }
-                    is String -> {
-                        if (key.matches(Regex("^[A-Za-z]$"))) {
-                            // Process for Alphabet key
-                            composingText += key
-                        } else if (key.matches(HangulAssembler.JAMO_REGEX)) {
-                            // Process for Jamo key
-                            hangulAssembler.getUnresolved()?.let {
-                                composingText = composingText.substring(
-                                    0, composingText.length - it.length
-                                )
-                            }
-                            hangulAssembler.appendJamo(key)?.let {
-                                composingText += it
-                            }
+                    SpecialKey.SETTINGS -> {
+                        startActivity(Intent(this@OpenMoaIME, SettingsActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        return
+                    }
+                    SpecialKey.BACKSPACE -> {
+                        val editor = currentInputEditorInfo
+                        if (editor?.packageName == packageName && editor.privateImeOptions == PracticeActivity.FIELD)
+                            PracticeActivity.deleted?.invoke()
+                        val unresolved = hangulAssembler.getUnresolved()
+                        if (unresolved != null) {
+                            composingText = composingText.substring(
+                                0, composingText.length - unresolved.length
+                            )
+                            hangulAssembler.removeLastJamo()
                             hangulAssembler.getUnresolved()?.let {
                                 composingText += it
                             }
                         } else {
-                            // Process for another key
-                            finishComposing()
-                            currentInputConnection.commitText(key, 1)
+                            if (composingText.isEmpty()) {
+                                sendKeyDownUpEvent(KeyEvent.KEYCODE_DEL)
+                            } else {
+                                composingText = composingText.substring(
+                                    0, composingText.lastIndex
+                                )
+                            }
+                        }
+                    }
+                    SpecialKey.ENTER -> {
+                        finishComposing()
+                        val action = currentInputEditorInfo.imeOptions and (
+                            EditorInfo.IME_MASK_ACTION or
+                            EditorInfo.IME_FLAG_NO_ENTER_ACTION
+                        )
+                        when (action) {
+                            EditorInfo.IME_ACTION_GO,
+                            EditorInfo.IME_ACTION_NEXT,
+                            EditorInfo.IME_ACTION_SEARCH,
+                            EditorInfo.IME_ACTION_SEND,
+                            EditorInfo.IME_ACTION_DONE -> {
+                                connection.performEditorAction(action)
+                            }
+                            else -> {
+                                sendKeyDownUpEvent(KeyEvent.KEYCODE_ENTER)
+                            }
+                        }
+                    }
+                    SpecialKey.LANGUAGE -> {
+                        setKeyboard(
+                            when (imeMode) {
+                                IMEMode.IME_KO -> IMEMode.IME_EN
+                                IMEMode.IME_EN -> IMEMode.IME_KO
+                                IMEMode.IME_KO_PUNCTUATION,
+                                IMEMode.IME_KO_NUMBER,
+                                IMEMode.IME_KO_ARROW,
+                                IMEMode.IME_KO_PHONE,
+                                IMEMode.IME_EMOJI -> IMEMode.IME_KO
+                                IMEMode.IME_EN_PUNCTUATION,
+                                IMEMode.IME_EN_NUMBER,
+                                IMEMode.IME_EN_ARROW,
+                                IMEMode.IME_EN_PHONE -> IMEMode.IME_EN
+                            }
+                        )
+                    }
+                    SpecialKey.HANJA_NUMBER_PUNCTUATION -> {
+                        setKeyboard(
+                            when (imeMode) {
+                                IMEMode.IME_KO,
+                                IMEMode.IME_KO_NUMBER,
+                                IMEMode.IME_KO_ARROW,
+                                IMEMode.IME_KO_PHONE,
+                                IMEMode.IME_EMOJI -> IMEMode.IME_KO_PUNCTUATION
+                                IMEMode.IME_EN,
+                                IMEMode.IME_EN_NUMBER,
+                                IMEMode.IME_EN_ARROW,
+                                IMEMode.IME_EN_PHONE -> IMEMode.IME_EN_PUNCTUATION
+                                IMEMode.IME_KO_PUNCTUATION -> IMEMode.IME_KO_NUMBER
+                                IMEMode.IME_EN_PUNCTUATION -> IMEMode.IME_EN_NUMBER
+                            }
+                        )
+                    }
+                    SpecialKey.ARROW -> {
+                        setKeyboard(
+                            when (imeMode) {
+                                IMEMode.IME_KO,
+                                IMEMode.IME_KO_NUMBER,
+                                IMEMode.IME_KO_PUNCTUATION,
+                                IMEMode.IME_KO_ARROW,
+                                IMEMode.IME_KO_PHONE,
+                                IMEMode.IME_EMOJI -> IMEMode.IME_KO_ARROW
+                                IMEMode.IME_EN,
+                                IMEMode.IME_EN_NUMBER,
+                                IMEMode.IME_EN_PUNCTUATION,
+                                IMEMode.IME_EN_ARROW,
+                                IMEMode.IME_EN_PHONE -> IMEMode.IME_EN_ARROW
+                            }
+                        )
+                    }
+                    SpecialKey.ARROW_UP -> {
+                        if (!isTextEmpty()) {
+                            sendKeyDownUpEvent(KeyEvent.KEYCODE_DPAD_UP)
+                        }
+                    }
+                    SpecialKey.ARROW_LEFT -> {
+                        if (!isTextEmpty()) {
+                            sendKeyDownUpEvent(KeyEvent.KEYCODE_DPAD_LEFT)
+                        }
+                    }
+                    SpecialKey.ARROW_RIGHT -> {
+                        if (!isTextEmpty()) {
+                            sendKeyDownUpEvent(KeyEvent.KEYCODE_DPAD_RIGHT)
+                        }
+                    }
+                    SpecialKey.ARROW_DOWN -> {
+                        if (!isTextEmpty()) {
+                            sendKeyDownUpEvent(KeyEvent.KEYCODE_DPAD_DOWN)
+                        }
+                    }
+                    SpecialKey.COPY_ALL -> {
+                        sendKeyDownUpEvent(KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON)
+                        sendKeyDownUpEvent(KeyEvent.KEYCODE_C, KeyEvent.META_CTRL_ON)
+                    }
+                    SpecialKey.COPY -> {
+                        currentInputConnection?.performContextMenuAction(android.R.id.copy)
+                    }
+                    SpecialKey.CUT_ALL -> {
+                        sendKeyDownUpEvent(KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON)
+                        sendKeyDownUpEvent(KeyEvent.KEYCODE_X, KeyEvent.META_CTRL_ON)
+                    }
+                    SpecialKey.CUT -> {
+                        sendKeyDownUpEvent(KeyEvent.KEYCODE_X, KeyEvent.META_CTRL_ON)
+                    }
+                    SpecialKey.HOME -> {
+                        sendKeyDownUpEvent(
+                            KeyEvent.KEYCODE_MOVE_HOME, KeyEvent.META_CTRL_ON
+                        )
+                    }
+                    SpecialKey.END -> {
+                        sendKeyDownUpEvent(
+                            KeyEvent.KEYCODE_MOVE_END, KeyEvent.META_CTRL_ON
+                        )
+                    }
+                    SpecialKey.DELETE -> {
+                        sendKeyDownUpEvent(KeyEvent.KEYCODE_DEL)
+                    }
+                    SpecialKey.PASTE -> {
+                        currentInputConnection?.performContextMenuAction(android.R.id.paste)
+                    }
+                    SpecialKey.SELECT_ALL -> {
+                        sendKeyDownUpEvent(KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON)
+                    }
+                    SpecialKey.SELECT_ARROW_UP -> {
+                        if (!isTextEmpty()) {
+                            sendKeyDownUpEvent(KeyEvent.KEYCODE_DPAD_UP, withShift = true)
+                        }
+                    }
+                    SpecialKey.SELECT_ARROW_LEFT -> {
+                        if (!isTextEmpty()) {
+                            sendKeyDownUpEvent(KeyEvent.KEYCODE_DPAD_LEFT, withShift = true)
+                        }
+                    }
+                    SpecialKey.SELECT_ARROW_RIGHT -> {
+                        if (!isTextEmpty()) {
+                            sendKeyDownUpEvent(
+                                KeyEvent.KEYCODE_DPAD_RIGHT, withShift = true
+                            )
+                        }
+                    }
+                    SpecialKey.SELECT_ARROW_DOWN -> {
+                        if (!isTextEmpty()) {
+                            sendKeyDownUpEvent(KeyEvent.KEYCODE_DPAD_DOWN, withShift = true)
+                        }
+                    }
+                    SpecialKey.SELECT_END -> {
+                        sendKeyDownUpEvent(
+                            KeyEvent.KEYCODE_MOVE_END, KeyEvent.META_CTRL_ON, true
+                        )
+                    }
+                    SpecialKey.SELECT_HOME -> {
+                        sendKeyDownUpEvent(
+                            KeyEvent.KEYCODE_MOVE_HOME, KeyEvent.META_CTRL_ON, true
+                        )
+                    }
+                    SpecialKey.EMOJI -> {
+                        if (imeMode == IMEMode.IME_EMOJI) {
+                            setKeyboard(previousImeMode)
+                        } else {
+                            previousImeMode = imeMode
+                            setKeyboard(IMEMode.IME_EMOJI)
                         }
                     }
                 }
-                if (beforeComposingText != composingText) {
-                    currentInputConnection.setComposingText(composingText, 1)
+            }
+            is StringKeyMessage -> {
+                val key = message.key
+                if (key.matches(Regex("^[A-Za-z]$"))) {
+                    // Process for Alphabet key
+                    composingText += key
+                } else if (key.matches(HangulAssembler.JAMO_REGEX)) {
+                    // Process for Jamo key
+                    hangulAssembler.getUnresolved()?.let {
+                        composingText = composingText.substring(
+                            0, composingText.length - it.length
+                        )
+                    }
+                    hangulAssembler.appendJamo(key)?.let {
+                        composingText += it
+                    }
+                    hangulAssembler.getUnresolved()?.let {
+                        composingText += it
+                    }
+                } else {
+                    // Process for another key
+                    finishComposing()
+                    connection.commitText(key, 1)
                 }
-                setShiftAutomatically()
             }
         }
-        LocalBroadcastManager.getInstance(this).registerReceiver(
-            broadcastReceiver, IntentFilter(INTENT_ACTION)
-        )
+        if (beforeComposingText != composingText) {
+            connection.setComposingText(composingText, 1)
+        }
+        setShiftAutomatically()
     }
 
     private fun setKeyboard(mode: IMEMode) {
+        insertPanel = null
         finishComposing()
         keyboardViews[mode]?.let {
             when (it) {
@@ -360,6 +417,8 @@ class OpenMoaIME : InputMethodService(), KoinComponent {
                 is PhoneView -> it.setPageOrNextPage(0)
                 is ArrowView -> it.setSelectingOrToggleSelecting(false)
             }
+            val inset = if (mode == IMEMode.IME_KO && keyboardProfile == "compact") toDp(5) else 0
+            binding.keyboardFrameLayout.setPadding(0, inset, 0, inset)
             binding.keyboardFrameLayout.setKeyboardView(it)
         }
         imeMode = mode
@@ -393,30 +452,23 @@ class OpenMoaIME : InputMethodService(), KoinComponent {
         }
     }
 
+    override fun onEvaluateFullscreenMode(): Boolean =
+        keyboardProfile != "wide" && super.onEvaluateFullscreenMode()
+
     @SuppressLint("InflateParams")
     override fun onCreateInputView(): View {
         super.onCreateInputView()
-        val ctx = DynamicColors.wrapContextIfAvailable(
-            ContextThemeWrapper(this, R.style.Theme_OpenMoa)
-        ).also { themedContext = it }
+        val ctx = keyboardContext(this).also { themedContext = it }
+        preferencesChanged = false
         window.window?.apply {
-            navigationBarColor = MaterialColors.getColor(
+            val backgroundColor = MaterialColors.getColor(
                 ctx, R.attr.keyboardBackground, ContextCompat.getColor(this@OpenMoaIME, R.color.keyboard_background)
             )
-            when (resources.configuration.uiMode.and(Configuration.UI_MODE_NIGHT_MASK)) {
-                Configuration.UI_MODE_NIGHT_YES -> {
-                    insetsController?.apply {
-                        setSystemBarsAppearance(0, APPEARANCE_LIGHT_NAVIGATION_BARS)
-                    }
-                }
-                Configuration.UI_MODE_NIGHT_NO, Configuration.UI_MODE_NIGHT_UNDEFINED -> {
-                    insetsController?.apply {
-                        setSystemBarsAppearance(
-                            APPEARANCE_LIGHT_NAVIGATION_BARS, APPEARANCE_LIGHT_NAVIGATION_BARS
-                        )
-                    }
-                }
-            }
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(backgroundColor))
+            val light = androidx.core.graphics.ColorUtils.calculateLuminance(backgroundColor) > .5
+            insetsController?.setSystemBarsAppearance(
+                if (light) APPEARANCE_LIGHT_NAVIGATION_BARS else 0, APPEARANCE_LIGHT_NAVIGATION_BARS
+            )
         }
         val punctuationView = PunctuationView(ctx)
         val numberView = NumberView(ctx)
@@ -424,7 +476,29 @@ class OpenMoaIME : InputMethodService(), KoinComponent {
         val phoneView = PhoneView(ctx)
         val emojiView = EmojiView(ctx)
         keyboardViews = mapOf(
-            IMEMode.IME_KO to OpenMoaView(ctx),
+            IMEMode.IME_KO to OpenMoaView(ctx).apply {
+                collectStatistics = ::collectsStatistics
+                findViewById<pe.aioo.openmoa.view.KeyLayout>(R.id.constraintLayout).apply {
+                    practiceStroke = { key, angle, vowel, distance ->
+                        val info = currentInputEditorInfo
+                        if (info?.packageName == packageName && info.privateImeOptions == PracticeActivity.DRILL)
+                            PracticeActivity.stroke?.invoke(key, angle, vowel, distance) == true
+                        else false
+                    }
+                    measurementHand = {
+                        val info = currentInputEditorInfo
+                        if (info?.packageName == packageName && (info.privateImeOptions == PracticeActivity.FIELD ||
+                                info.privateImeOptions == PracticeActivity.DRILL)) PracticeActivity.measuringHand?.invoke() else null
+                    }
+                    ordinaryEdge = { scope, edge -> if (collectsStatistics()) statistics.near(scope,edge) }
+                    onSentenceDown = { board, x, y -> PracticeActivity.contact?.invoke(board, x, y) }
+                    sentenceReceiver = {
+                        val info = currentInputEditorInfo
+                        if (info?.packageName == packageName && info.privateImeOptions == PracticeActivity.FIELD)
+                            PracticeActivity.sample else null
+                    }
+                }
+            },
             IMEMode.IME_EN to QuertyView(ctx),
             IMEMode.IME_KO_PUNCTUATION to punctuationView,
             IMEMode.IME_EN_PUNCTUATION to punctuationView,
@@ -438,13 +512,40 @@ class OpenMoaIME : InputMethodService(), KoinComponent {
         )
         val view = LayoutInflater.from(ctx).inflate(R.layout.open_moa_ime, null)
         binding = OpenMoaImeBinding.bind(view)
+        binding.keyboardFrameLayout.onKeyMessage = ::handleKeyMessage
+        binding.keyboardFrameLayout.layoutParams.height = keyboardHeightPx(keyboardProfile)
         setKeyboard(imeMode)
         return view
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        captureClipboard()
+        statistics.resetSession()
+        if (preferencesChanged) setInputView(onCreateInputView())
+        keyboardViews[IMEMode.IME_KO]?.findViewById<pe.aioo.openmoa.view.KeyLayout>(R.id.constraintLayout)?.requestLayout()
+        val action = if (info != null && info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION == 0)
+            info.imeOptions and EditorInfo.IME_MASK_ACTION else EditorInfo.IME_ACTION_NONE
+        val enterLabel = when (action) {
+            EditorInfo.IME_ACTION_GO -> "이동"
+            EditorInfo.IME_ACTION_NEXT -> "다음"
+            EditorInfo.IME_ACTION_SEARCH -> "검색"
+            EditorInfo.IME_ACTION_SEND -> "전송"
+            EditorInfo.IME_ACTION_DONE -> "완료"
+            else -> "⏎"
+        }
+        for (mode in listOf(IMEMode.IME_KO, IMEMode.IME_EN)) {
+            keyboardViews[mode]?.findViewById<pe.aioo.openmoa.view.EditableKey>(R.id.enterKey)?.apply {
+                text = enterLabel
+                setTextColor(MaterialColors.getColor(context, R.attr.keyForegroundLocked, currentTextColor))
+                refresh()
+            }
+        }
         finishComposing()
+        if (info != null && info.packageName == packageName && (info.privateImeOptions == PracticeActivity.DRILL || info.privateImeOptions == PracticeActivity.FIELD)) {
+            setKeyboard(IMEMode.IME_KO)
+            return
+        }
         when ((info?.inputType ?: 0) and InputType.TYPE_MASK_CLASS) {
             InputType.TYPE_CLASS_NUMBER -> {
                 setKeyboard(
@@ -487,6 +588,16 @@ class OpenMoaIME : InputMethodService(), KoinComponent {
         }
     }
 
+    override fun onFinishInputView(finishingInput: Boolean) {
+        if (insertPanel != null) setKeyboard(imeMode)
+        if (::keyboardViews.isInitialized) {
+            val board = keyboardViews[imeMode]?.findViewById<View>(R.id.constraintLayout)
+            (board as? pe.aioo.openmoa.view.KeyLayout)?.keys?.forEach { it.cancelHold() }
+        }
+        statistics.resetSession()
+        super.onFinishInputView(finishingInput)
+    }
+
     override fun onUpdateSelection(
         oldSelStart: Int,
         oldSelEnd: Int,
@@ -506,14 +617,15 @@ class OpenMoaIME : InputMethodService(), KoinComponent {
         if (composingText.isNotEmpty() &&
             (newSelStart != candidatesEnd || newSelEnd != candidatesEnd)
         ) {
+            statistics.resetSession()
             finishComposing()
         }
     }
 
     override fun onDestroy() {
-        if (this::broadcastReceiver.isInitialized) {
-            LocalBroadcastManager.getInstance(this).unregisterReceiver(broadcastReceiver)
-        }
+        if (::binding.isInitialized) binding.keyboardFrameLayout.onKeyMessage = null
+        clipboardHistory.manager.removePrimaryClipChangedListener(clipListener)
+        keyboardPreferences.unregisterOnSharedPreferenceChangeListener(preferenceListener)
         super.onDestroy()
     }
 
@@ -563,14 +675,7 @@ class OpenMoaIME : InputMethodService(), KoinComponent {
             )
             .setSubtitleStyle(
                 TextViewStyle.Builder()
-                    .setTextColor(
-                        Color.argb(
-                            127,
-                            Color.red(foregroundColor),
-                            Color.green(foregroundColor),
-                            Color.blue(foregroundColor),
-                        )
-                    )
+                    .setTextColor(MaterialColors.getColor(themedContext ?: this, R.attr.keyForegroundMuted, foregroundColor))
                     .setPadding(0, 0, 0, 0)
                     .setLayoutMargin(toDp(4), 0, toDp(4), 0)
                     .setTextSize(14F)
@@ -583,13 +688,13 @@ class OpenMoaIME : InputMethodService(), KoinComponent {
         // the first element should be used repeatedly. But it doesn't work that way on 1Password.
         // So I decide on the size of this list as the number of suggestions.
         // https://developer.android.com/reference/android/view/inputmethod/InlineSuggestionsRequest.Builder#public-constructors_1
-        val presentationSpecs = List(config.maxSuggestionCount) {
+        val presentationSpecs = List(Config.maxSuggestionCount) {
             InlinePresentationSpec.Builder(
                 Size(toDp(32), getHeight()), Size(toDp(640), getHeight())
             ).setStyle(styleBundle).build()
         }
         return InlineSuggestionsRequest.Builder(presentationSpecs)
-            .setMaxSuggestionCount(config.maxSuggestionCount)
+            .setMaxSuggestionCount(Config.maxSuggestionCount)
             .build()
     }
 
@@ -628,10 +733,4 @@ class OpenMoaIME : InputMethodService(), KoinComponent {
         }
         return true
     }
-
-    companion object {
-        const val INTENT_ACTION = "keyInput"
-        const val EXTRA_NAME = "key"
-    }
-
 }

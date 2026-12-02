@@ -1,9 +1,11 @@
 package pe.aioo.openmoa.view.keytouchlistener
 
+import pe.aioo.openmoa.config.Config
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.MotionEvent
 import android.view.View
+import pe.aioo.openmoa.view.sendKeyMessage
 import pe.aioo.openmoa.view.message.BaseKeyMessage
 import kotlin.math.*
 
@@ -28,19 +30,19 @@ class CrossKeyTouchListener(
                 val distance = sqrt(
                     (currentX - startX).pow(2) + (currentY - startY).pow(2)
                 )
-                if (distance > config.gestureThreshold) {
+                if (distance > Config.gestureThreshold) {
                     val degree = (atan2(currentY - startY, currentX - startX) * 180f) / PI
                     startX = currentX
                     startY = currentY
                     if (abs(degree) < 45f) {
-                        sendKeyMessage(keyList[1])
+                        view.sendKeyMessage(keyList[1])
                     } else if (abs(degree) < 135f) {
-                        sendKeyMessage(if (degree > 0) keyList[2] else keyList[0])
+                        view.sendKeyMessage(if (degree > 0) keyList[2] else keyList[0])
                     } else {
-                        sendKeyMessage(keyList[3])
+                        view.sendKeyMessage(keyList[3])
                     }
                 } else {
-                    sendKeyMessage(keyList[2])
+                    view.sendKeyMessage(keyList[2])
                 }
             }
         }

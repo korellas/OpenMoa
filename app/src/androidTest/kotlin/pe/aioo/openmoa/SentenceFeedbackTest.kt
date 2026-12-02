@@ -1,0 +1,148 @@
+package pe.aioo.openmoa
+
+import android.content.Intent
+import android.graphics.Rect
+import android.view.View
+import android.view.ViewGroup
+import android.widget.*
+import androidx.core.view.descendants
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.*
+import org.junit.Test
+import pe.aioo.openmoa.config.*
+import pe.aioo.openmoa.hangul.SentenceStroke
+import pe.aioo.openmoa.stats.*
+import pe.aioo.openmoa.view.ContactBoard
+import pe.aioo.openmoa.view.KeyLayout
+
+class SentenceFeedbackTest {
+    @Test fun uncertainTouchesOfferATwoKeySentenceAndOnlyVerifiedDataChangesHitTesting() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val ctx = inst.targetContext
+        val prefs = ctx.keyboardPreferences
+        val scope = "${ctx.keyboardProfile}.BOTH"
+        val store = ctx.getSharedPreferences("practice_samples", 0)
+        val records = SentenceMeasurements(store,scope)
+        check(records.contacts().isEmpty())
+        val previousHand = prefs.getString("anglePreset",null)
+        prefs.edit().putString("anglePreset","BOTH").commit()
+        val activity = inst.startActivitySync(Intent(ctx,PracticeActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("showResult",true)) as PracticeActivity
+        var ruleKey = ""
+        var challengeKey = ""
+        try {
+            inst.runOnMainSync {
+                val views = activity.findViewById<ViewGroup>(android.R.id.content)
+                val board = views.descendants.filterIsInstance<ContactBoard>().single().board
+                ruleKey = "adaptiveRules.${board.adaptiveScope}"
+                challengeKey = "challenge.${board.adaptiveScope}"
+                fun touch(key: String, x: Float, expected: String?, source: String) {
+                    records.add(KeyContact(key,x,.5f,expected,null,null,physical = PhysicalTouch(key,x,.5f,board.layoutId,source)))
+                }
+                repeat(4) { touch("ㄷ",.02f,null,"old") }
+                activity.finish()
+            }
+            inst.waitForIdleSync()
+            val result = inst.startActivitySync(Intent(ctx,PracticeActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("showResult",true)) as PracticeActivity
+            inst.runOnMainSync {
+                val root = result.findViewById<ViewGroup>(android.R.id.content)
+                val board = root.descendants.filterIsInstance<ContactBoard>().single().board
+                val button = root.descendants.filterIsInstance<Button>().single { it.text == "ㄷ · ㅈ 경계 확인 문장" }
+                assertTrue(board.layers.virtual.isEmpty())
+                button.performClick()
+                val challenge = store.getString(challengeKey,null)!!
+                val input = root.descendants.filterIsInstance<EditText>().single()
+                for ((key,x,target,prompt) in listOf(
+                    listOf("ㄷ","0.02","ㅈ","A"),listOf("ㄷ","0.04","ㅈ","A"),listOf("ㄷ","0.01","ㅈ","B"),
+                    listOf("ㄷ","0.1","ㄷ","B"),listOf("ㅈ","0.93","ㅈ","B"))) {
+                    records.add(KeyContact(key,x.toFloat(),.5f,target,null,null,physical = PhysicalTouch(key,x.toFloat(),.5f,board.layoutId,prompt)))
+                }
+                input.setText(challenge)
+                root.descendants.filterIsInstance<Button>().single { it.text == "경계 확인 결과 보기" }.performClick()
+                val active = root.descendants.filterIsInstance<ContactBoard>().single().board
+                assertEquals("ㅈ",active.layers.virtual.single().target)
+                assertTrue(prefs.getStringSet(ruleKey,emptySet())!!.isNotEmpty())
+                result.finish()
+            }
+        } finally {
+            records.clear()
+            store.edit().remove(challengeKey).commit()
+            prefs.edit().remove(ruleKey).putString("anglePreset",previousHand).commit()
+        }
+    }
+
+    @Test fun selectingMeasurementHandAndApplyingSentenceRecommendationsUpdatesLiveSettings() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val ctx = inst.targetContext
+        val display = ctx.keyboardProfile
+        val scope = "$display.LEFT"
+        val prefs = ctx.keyboardPreferences
+        val records = SentenceMeasurements(ctx.getSharedPreferences("practice_samples", 0), scope)
+        val ownPrefs = listOf("anglePreset","calibrated.$scope.*","distance.$scope.*","touchBoundary.$scope")
+        val old = prefs.all.filterKeys { it in ownPrefs }
+        check(records.count == 0 && records.contacts().isEmpty()) { "This test requires an unused left-hand measurement profile" }
+        fun start(result: Boolean) = inst.startActivitySync(Intent(ctx,PracticeActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("showResult",result)) as PracticeActivity
+        try {
+            prefs.edit().putString("anglePreset","RIGHT").apply()
+            val entry = start(false)
+            inst.runOnMainSync {
+                val views = entry.findViewById<ViewGroup>(android.R.id.content)
+                assertFalse(views.descendants.any { it is EditText })
+                views.descendants.filterIsInstance<RadioButton>().first { it.text == AnglePreset.LEFT.label }.performClick()
+                val input = views.descendants.filterIsInstance<EditText>().single()
+                input.setText("작ㄴ다배 위에서")
+                val marked = input.text.getSpans(0, input.length(), android.text.style.ForegroundColorSpan::class.java)
+                    .map { input.text.getSpanStart(it) }
+                assertEquals(listOf(1, 2), marked.sorted())
+                input.setText("작은 배 위에서")
+                assertEquals(0, input.text.getSpans(0,input.length(),android.text.style.ForegroundColorSpan::class.java).size)
+                views.descendants.filterIsInstance<RadioButton>().first { it.text == AnglePreset.RIGHT.label }.performClick()
+                views.descendants.filterIsInstance<RadioButton>().first { it.text == AnglePreset.LEFT.label }.performClick()
+                assertEquals("작은 배 위에서", views.descendants.filterIsInstance<EditText>().single().text.toString())
+                assertEquals(AnglePreset.RIGHT, prefs.calibrationHand())
+                entry.finish()
+            }
+            repeat(8) { i ->
+                listOf("가","그","가", if(i%2==0) "가" else "그").forEach { syllable ->
+                    records.add(SentenceStroke(syllable[0],"ㄱ",null,listOf(if(syllable=="가") 24.0 else 55.0),17f,expectedTap=false))
+                }
+                records.add(SentenceStroke(null,"ㄱ",null, emptyList(),3f,expectedTap=true))
+                records.add(KeyContact("ㄷ",.5f,.45f,"ㄷ",.5f,.45f))
+                if (i%2 == 0) records.add(KeyContact("ㄷ",.03f,.5f,"ㅈ",1.03f,.5f))
+            }
+            prefs.edit().putString("anglePreset","LEFT").apply()
+            val result = start(true)
+            inst.runOnMainSync {
+                val views = result.findViewById<ViewGroup>(android.R.id.content)
+                fun board() = views.descendants.filterIsInstance<ContactBoard>().single().board
+                fun bounds(b: KeyLayout): Rect = Rect().also { b.findViewById<View>(R.id.jieutKey).getHitRect(it) }
+                val before = bounds(board())
+                fun status(title: String) = views.descendants.filterIsInstance<TextView>().first { it.text.startsWith("$title   ") }.text.toString()
+                assertTrue(status("타점 보정").contains("추천 대기"))
+                assertTrue(status("긋기 각도 보정").contains("추천 대기"))
+                val heat = views.descendants.filterIsInstance<Switch>().single { it.text == "터치 밀도 히트맵" }
+                heat.performClick()
+                assertFalse(views.descendants.filterIsInstance<ContactBoard>().single().heatmap)
+                val apply = views.descendants.filterIsInstance<Button>().single { it.text.startsWith("왼손용에 적용") }
+                assertTrue(apply.text.contains("터치 경계"))
+                apply.performClick()
+                assertEquals(10,prefs.keyDistance(display,"ㄱ"))
+                assertEquals(pe.aioo.openmoa.hangul.SwipeDirection.RIGHT, prefs.keyAngles(display,"ㄱ").classify(24.0).first)
+                assertTrue(status("타점 보정").contains("적용 중"))
+                assertTrue(status("긋기 각도 보정").contains("적용 중"))
+                assertTrue(board().boundaryAdjusted)
+                assertTrue(bounds(board()).right > before.right)
+                assertFalse(prefs.contains("distance.$display.RIGHT.*"))
+                result.finish()
+            }
+        } finally {
+            records.clear()
+            val edit = prefs.edit()
+            ownPrefs.forEach { edit.remove(it) }
+            for ((k,v) in old) when(v) { is String -> edit.putString(k,v); is Int -> edit.putInt(k,v) }
+            edit.commit()
+        }
+    }
+}

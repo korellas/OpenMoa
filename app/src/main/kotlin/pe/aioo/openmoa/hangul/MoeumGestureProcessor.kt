@@ -12,14 +12,14 @@ class MoeumGestureProcessor {
         moeumList.clear()
     }
 
-    fun resolveMoeumList(): String? {
+    fun resolveMoeumList(): String? = previewMoeum().also { clear() }
+
+    fun previewMoeum(): String? {
         var moeum: String? = null
         for (nextMoeum in moeumList) {
             moeum = when (moeum) {
                 "ㅏ" -> when (nextMoeum) {
-                    "ㅓ" -> "ㅐ"
-                    // non-strict
-                    "ㅗ", "ㅜ", "ㅡL", "ㅣL" -> "ㅐ"
+                    "ㅓ", "ㅡL", "ㅣL" -> "ㅐ"
                     else -> moeum
                 }
                 "ㅐ" -> when (nextMoeum) {
@@ -35,9 +35,7 @@ class MoeumGestureProcessor {
                     else -> moeum
                 }
                 "ㅓ" -> when (nextMoeum) {
-                    "ㅏ" -> "ㅔ"
-                    // non-strict
-                    "ㅗ", "ㅜ", "ㅡR", "ㅣR" -> "ㅔ"
+                    "ㅏ", "ㅡR", "ㅣR" -> "ㅔ"
                     else -> moeum
                 }
                 "ㅔ" -> when (nextMoeum) {
@@ -60,10 +58,8 @@ class MoeumGestureProcessor {
                     else -> moeum
                 }
                 "ㅘ" -> when (nextMoeum) {
-                    "ㅓ" -> "ㅙ"
-                    // non-strict
+                    "ㅓ", "ㅡL", "ㅣL" -> "ㅙ"
                     "ㅗ" -> "ㅛ"
-                    "ㅜ", "ㅡL", "ㅡR" -> "ㅙ"
                     else -> moeum
                 }
                 "ㅚ" -> when (nextMoeum) {
@@ -82,10 +78,8 @@ class MoeumGestureProcessor {
                     else -> moeum
                 }
                 "ㅝ" -> when (nextMoeum) {
-                    "ㅏ" -> "ㅞ"
-                    // non-strict
+                    "ㅏ", "ㅡR", "ㅣR" -> "ㅞ"
                     "ㅜ" -> "ㅠ"
-                    "ㅗ", "ㅡR", "ㅣR" -> "ㅞ"
                     else -> moeum
                 }
                 "ㅟ" -> when (nextMoeum) {
@@ -158,7 +152,6 @@ class MoeumGestureProcessor {
                 else -> moeum
             }
         }
-        moeumList.clear()
         return moeum?.substring(0, 1)
     }
 

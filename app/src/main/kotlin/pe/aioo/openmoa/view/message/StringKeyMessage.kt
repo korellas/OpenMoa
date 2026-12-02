@@ -1,3 +1,9 @@
 package pe.aioo.openmoa.view.message
 
-class StringKeyMessage(val key: String) : BaseKeyMessage()
+import pe.aioo.openmoa.stats.KeyStroke
+
+class StringKeyMessage(
+    val key: String,
+    val stroke: KeyStroke? = null,
+    val gestureContinuation: Boolean = false,
+) : BaseKeyMessage()

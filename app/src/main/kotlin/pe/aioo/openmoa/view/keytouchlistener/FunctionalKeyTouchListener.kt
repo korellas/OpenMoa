@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.view.MotionEvent
 import android.view.View
+import pe.aioo.openmoa.view.sendKeyMessage
 import pe.aioo.openmoa.view.message.BaseKeyMessage
 
 class FunctionalKeyTouchListener(
@@ -17,7 +18,7 @@ class FunctionalKeyTouchListener(
         when (motionEvent.action) {
             if (triggerWhenActionUp) MotionEvent.ACTION_UP else MotionEvent.ACTION_DOWN -> {
                 func()?.let {
-                    sendKeyMessage(it)
+                    view.sendKeyMessage(it)
                 }
             }
         }

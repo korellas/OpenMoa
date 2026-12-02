@@ -1,17 +1,12 @@
 package pe.aioo.openmoa.view.keyboardview
 
 import android.annotation.SuppressLint
+import pe.aioo.openmoa.view.sendKeyMessage
 import android.content.Context
-import android.content.Intent
 import android.util.AttributeSet
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import androidx.constraintlayout.widget.ConstraintLayout
-import androidx.core.content.ContextCompat
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
-import org.koin.core.component.KoinComponent
-import org.koin.core.component.inject
-import pe.aioo.openmoa.OpenMoaIME
 import pe.aioo.openmoa.R
 import pe.aioo.openmoa.config.Config
 import pe.aioo.openmoa.view.message.SpecialKey
@@ -23,9 +18,10 @@ import pe.aioo.openmoa.view.keytouchlistener.SimpleKeyTouchListener
 import pe.aioo.openmoa.view.message.SpecialKeyMessage
 import pe.aioo.openmoa.view.message.StringKeyMessage
 
-class OpenMoaView : ConstraintLayout, KoinComponent {
+class OpenMoaView : ConstraintLayout {
 
-    private val config: Config by inject()
+    var collectStatistics: () -> Boolean = { false }
+
 
     constructor(context: Context) : super(context) {
         init()
@@ -41,56 +37,53 @@ class OpenMoaView : ConstraintLayout, KoinComponent {
         init()
     }
 
-    private val broadcastManager = LocalBroadcastManager.getInstance(context)
     private lateinit var binding: OpenMoaViewBinding
     private var touchedMoeum: String? = null
-    private val backgrounds = listOf(
-        ContextCompat.getDrawable(context, R.drawable.key_background_pressed),
-        ContextCompat.getDrawable(context, R.drawable.key_background),
-    )
 
     private fun init() {
-        inflate(context, R.layout.open_moa_view, this)
-        binding = OpenMoaViewBinding.bind(this)
+        binding = OpenMoaViewBinding.inflate(android.view.LayoutInflater.from(context), this, true)
         setOnTouchListeners()
     }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun setOnTouchListeners() {
         binding.apply {
-            tildeKey.setOnTouchListener(SimpleKeyTouchListener(context, StringKeyMessage("~")))
-            ssangbieupKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅃ"))
-            ssangjieutKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅉ"))
-            ssangdigeutKey.setOnTouchListener(JaumKeyTouchListener(context, "ㄸ"))
-            ssanggiyeokKey.setOnTouchListener(JaumKeyTouchListener(context, "ㄲ"))
-            ssangsiotKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅆ"))
+            tildeKey.setOnTouchListener(SimpleKeyTouchListener(context, SpecialKeyMessage(SpecialKey.COPY)))
+            ssangbieupKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅃ") { collectStatistics() })
+            ssangjieutKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅉ") { collectStatistics() })
+            ssangdigeutKey.setOnTouchListener(JaumKeyTouchListener(context, "ㄸ") { collectStatistics() })
+            ssanggiyeokKey.setOnTouchListener(JaumKeyTouchListener(context, "ㄲ") { collectStatistics() })
+            ssangsiotKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅆ") { collectStatistics() })
             emojiKey.setOnTouchListener(
-                SimpleKeyTouchListener(context, SpecialKeyMessage(SpecialKey.EMOJI))
+                SimpleKeyTouchListener(context, StringKeyMessage("#"))
             )
-            caretKey.setOnTouchListener(SimpleKeyTouchListener(context, StringKeyMessage("^")))
-            bieupKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅂ"))
-            jieutKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅈ"))
-            digeutKey.setOnTouchListener(JaumKeyTouchListener(context, "ㄷ"))
-            giyeokKey.setOnTouchListener(JaumKeyTouchListener(context, "ㄱ"))
-            siotKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅅ"))
+            caretKey.setOnTouchListener(SimpleKeyTouchListener(context, SpecialKeyMessage(SpecialKey.CLIPBOARD)))
+            bieupKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅂ") { collectStatistics() })
+            jieutKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅈ") { collectStatistics() })
+            digeutKey.setOnTouchListener(JaumKeyTouchListener(context, "ㄷ") { collectStatistics() })
+            giyeokKey.setOnTouchListener(JaumKeyTouchListener(context, "ㄱ") { collectStatistics() })
+            siotKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅅ") { collectStatistics() })
             backspaceKey.setOnTouchListener(
                 RepeatKeyTouchListener(context, SpecialKeyMessage(SpecialKey.BACKSPACE))
             )
             semicolonKey.setOnTouchListener(
-                SimpleKeyTouchListener(context, StringKeyMessage(";"))
+                SimpleKeyTouchListener(context, StringKeyMessage("~"))
             )
-            mieumKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅁ"))
-            nieunKey.setOnTouchListener(JaumKeyTouchListener(context, "ㄴ"))
-            ieungKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅇ"))
-            rieulKey.setOnTouchListener(JaumKeyTouchListener(context, "ㄹ"))
-            hieutKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅎ"))
+            mieumKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅁ") { collectStatistics() })
+            nieunKey.setOnTouchListener(JaumKeyTouchListener(context, "ㄴ") { collectStatistics() })
+            ieungKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅇ") { collectStatistics() })
+            rieulKey.setOnTouchListener(JaumKeyTouchListener(context, "ㄹ") { collectStatistics() })
+            hieutKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅎ") { collectStatistics() })
             asteriskKey.setOnTouchListener(
-                SimpleKeyTouchListener(context, StringKeyMessage("*"))
+                SimpleKeyTouchListener(context, SpecialKeyMessage(SpecialKey.SETTINGS))
             )
-            kieukKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅋ"))
-            tieutKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅌ"))
-            chieutKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅊ"))
-            pieupKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅍ"))
+            kieukKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅋ") { collectStatistics() })
+            tieutKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅌ") { collectStatistics() })
+            chieutKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅊ") { collectStatistics() })
+            pieupKey.setOnTouchListener(JaumKeyTouchListener(context, "ㅍ") { collectStatistics() })
+            for (key in listOf(iKey, euKey, araeaKey)) {
+                key.setOnTouchListener(SimpleKeyTouchListener(context, StringKeyMessage(key.text.toString())))
+            }
             languageKey.setOnTouchListener(
                 SimpleKeyTouchListener(context, SpecialKeyMessage(SpecialKey.LANGUAGE))
             )
@@ -126,12 +119,12 @@ class OpenMoaView : ConstraintLayout, KoinComponent {
                         (ev.action == MotionEvent.ACTION_MOVE && touchedMoeum != null)
                     ) {
                         binding.iKey.apply {
-                            if (ev.x in x..x + width && ev.y in y..y + height) {
+                            if (!hasAssignment && ev.x in x..x + width && ev.y in y..y + height) {
                                 if (moeum != "ㅣ") {
-                                    background = backgrounds[0]
-                                    binding.euKey.background = backgrounds[1]
-                                    binding.araeaKey.background = backgrounds[1]
-                                    if (config.hapticFeedback) {
+                                    isPressed = true
+                                    binding.euKey.isPressed = false
+                                    binding.araeaKey.isPressed = false
+                                    if (Config.hapticFeedback) {
                                         performHapticFeedback(
                                             HapticFeedbackConstants.KEYBOARD_PRESS
                                         )
@@ -145,12 +138,12 @@ class OpenMoaView : ConstraintLayout, KoinComponent {
                             }
                         }
                         binding.euKey.apply {
-                            if (ev.x in x..x + width && ev.y in y..y + height) {
+                            if (!hasAssignment && ev.x in x..x + width && ev.y in y..y + height) {
                                 if (moeum != "ㅡ") {
-                                    background = backgrounds[0]
-                                    binding.iKey.background = backgrounds[1]
-                                    binding.araeaKey.background = backgrounds[1]
-                                    if (config.hapticFeedback) {
+                                    isPressed = true
+                                    binding.iKey.isPressed = false
+                                    binding.araeaKey.isPressed = false
+                                    if (Config.hapticFeedback) {
                                         performHapticFeedback(
                                             HapticFeedbackConstants.KEYBOARD_PRESS
                                         )
@@ -164,12 +157,12 @@ class OpenMoaView : ConstraintLayout, KoinComponent {
                             }
                         }
                         binding.araeaKey.apply {
-                            if (ev.x in x..x + width && ev.y in y..y + height) {
+                            if (!hasAssignment && ev.x in x..x + width && ev.y in y..y + height) {
                                 if (moeum != "ㆍ") {
-                                    background = backgrounds[0]
-                                    binding.iKey.background = backgrounds[1]
-                                    binding.euKey.background = backgrounds[1]
-                                    if (config.hapticFeedback) {
+                                    isPressed = true
+                                    binding.iKey.isPressed = false
+                                    binding.euKey.isPressed = false
+                                    if (Config.hapticFeedback) {
                                         performHapticFeedback(
                                             HapticFeedbackConstants.KEYBOARD_PRESS
                                         )
@@ -187,27 +180,22 @@ class OpenMoaView : ConstraintLayout, KoinComponent {
                 }
                 MotionEvent.ACTION_UP -> {
                     if (moeum != null) {
-                        binding.iKey.background = backgrounds[1]
-                        binding.euKey.background = backgrounds[1]
-                        binding.araeaKey.background = backgrounds[1]
+                        binding.iKey.isPressed = false
+                        binding.euKey.isPressed = false
+                        binding.araeaKey.isPressed = false
                         sendKeyMessage(StringKeyMessage(moeum))
                         touchedMoeum = null
                         return true
                     }
                     Unit
                 }
+                MotionEvent.ACTION_CANCEL -> {
+                    touchedMoeum = null
+                    listOf(binding.iKey, binding.euKey, binding.araeaKey).forEach { it.isPressed = false }
+                }
                 else -> Unit
             }
         }
         return super.dispatchTouchEvent(ev)
     }
-
-    private fun sendKeyMessage(keyMessage: StringKeyMessage) {
-        broadcastManager.sendBroadcast(
-            Intent(OpenMoaIME.INTENT_ACTION).apply {
-                putExtra(OpenMoaIME.EXTRA_NAME, keyMessage.key)
-            }
-        )
-    }
-
 }

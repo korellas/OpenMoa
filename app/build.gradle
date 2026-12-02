@@ -5,12 +5,12 @@ plugins {
 
 android {
     namespace 'pe.aioo.openmoa'
-    compileSdk 34
+    compileSdk 36
 
     defaultConfig {
         applicationId "pe.aioo.openmoa"
-        minSdk 30
-        targetSdk 33
+        minSdk 34
+        targetSdk 36
         versionCode 1
         versionName "1.0"
 
@@ -24,23 +24,26 @@ android {
         }
     }
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = '1.8'
+
+    buildFeatures {
+        viewBinding = true
     }
-    viewBinding {
-        enabled = true
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
 }
 
 dependencies {
-    implementation 'androidx.core:core-ktx:1.9.0'
-    implementation 'androidx.appcompat:appcompat:1.5.1'
+    implementation 'androidx.core:core-ktx:1.16.0'
+    implementation 'androidx.constraintlayout:constraintlayout:2.2.1'
     implementation "androidx.autofill:autofill:1.1.0"
     implementation 'com.google.android.material:material:1.12.0'
-    implementation 'io.insert-koin:koin-android:3.3.0'
     implementation 'androidx.emoji2:emoji2-emojipicker:1.4.0'
     testImplementation 'junit:junit:4.13.2'
     androidTestImplementation 'androidx.test.ext:junit:1.1.4'

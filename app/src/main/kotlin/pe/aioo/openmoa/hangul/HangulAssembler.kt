@@ -12,7 +12,7 @@ class HangulAssembler {
         if (!jamo.matches(JAEUM_REGEX) || jamoList.size != 3) {
             return false
         }
-        val lastJamo = jamoList.removeLast()
+        val lastJamo = jamoList.removeAt(jamoList.lastIndex)
         jamoList.add(
             when (lastJamo) {
                 "ㄱ" -> {
@@ -53,30 +53,15 @@ class HangulAssembler {
     }
 
     private fun disassembleLastJongseongIfCan() {
-        val lastJamo = jamoList.removeLast()
-        jamoList.addAll(
-            when (lastJamo) {
-                "ㄳ" -> listOf("ㄱ", "ㅅ")
-                "ㄵ" -> listOf("ㄴ", "ㅈ")
-                "ㄶ" -> listOf("ㄴ", "ㅎ")
-                "ㄺ" -> listOf("ㄹ", "ㄱ")
-                "ㄻ" -> listOf("ㄹ", "ㅁ")
-                "ㄼ" -> listOf("ㄹ", "ㅂ")
-                "ㄽ" -> listOf("ㄹ", "ㅅ")
-                "ㄾ" -> listOf("ㄹ", "ㅌ")
-                "ㄿ" -> listOf("ㄹ", "ㅍ")
-                "ㅀ" -> listOf("ㄹ", "ㅎ")
-                "ㅄ" -> listOf("ㅂ", "ㅅ")
-                else -> listOf(lastJamo)
-            }
-        )
+        val lastJamo = jamoList.removeAt(jamoList.lastIndex)
+        jamoList.addAll(codaKeys(lastJamo))
     }
 
     private fun assembleLastMoeumIfCan(jamo: String): Boolean {
         if (!jamoList.last().matches(MOEUM_REGEX)) {
             return false
         }
-        val lastJamo = jamoList.removeLast()
+        val lastJamo = jamoList.removeAt(jamoList.lastIndex)
         jamoList.add(
             when (lastJamo) {
                 "ㅏ" -> when (jamo) {
@@ -164,7 +149,7 @@ class HangulAssembler {
             val assembled = HangulParser.assemble(jamoList)
             if (assembled.length > 1) {
                 repeat(HangulParser.disassemble(assembled.substring(0, 1)).size) {
-                    jamoList.removeFirst()
+                    jamoList.removeAt(0)
                 }
                 moeumHistory.clear()
                 return assembled.substring(0, 1)
@@ -183,7 +168,7 @@ class HangulAssembler {
                 prevJamoList.joinToString("")
             }
             repeat(prevJamoList.size) {
-                jamoList.removeFirst()
+                jamoList.removeAt(0)
             }
             moeumHistory.clear()
             return resolved
@@ -205,7 +190,7 @@ class HangulAssembler {
             return null
         }
         if (jamo.matches(ARAEA_REGEX) && jamoList.last().matches(JAEUM_REGEX)) {
-            val lastJamo = jamoList.removeLast()
+            val lastJamo = jamoList.removeAt(jamoList.lastIndex)
             val resolved = if (jamoList.isEmpty()) null else resolveJamoList(true)
             jamoList.addAll(listOf(lastJamo, jamo))
             return resolved
@@ -256,4 +241,19 @@ class HangulAssembler {
         private val ARAEA_REGEX = Regex("^[ㆍᆢ]$")
     }
 
+}
+
+internal fun codaKeys(lastJamo: String): List<String> = when (lastJamo) {
+    "ㄳ" -> listOf("ㄱ", "ㅅ")
+    "ㄵ" -> listOf("ㄴ", "ㅈ")
+    "ㄶ" -> listOf("ㄴ", "ㅎ")
+    "ㄺ" -> listOf("ㄹ", "ㄱ")
+    "ㄻ" -> listOf("ㄹ", "ㅁ")
+    "ㄼ" -> listOf("ㄹ", "ㅂ")
+    "ㄽ" -> listOf("ㄹ", "ㅅ")
+    "ㄾ" -> listOf("ㄹ", "ㅌ")
+    "ㄿ" -> listOf("ㄹ", "ㅍ")
+    "ㅀ" -> listOf("ㄹ", "ㅎ")
+    "ㅄ" -> listOf("ㅂ", "ㅅ")
+    else -> listOf(lastJamo)
 }

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.view.MotionEvent
 import android.view.View
+import pe.aioo.openmoa.view.sendKeyMessage
 import pe.aioo.openmoa.view.message.BaseKeyMessage
 
 class SimpleKeyTouchListener(
@@ -15,7 +16,7 @@ class SimpleKeyTouchListener(
     override fun onTouch(view: View, motionEvent: MotionEvent): Boolean {
         when (motionEvent.action) {
             MotionEvent.ACTION_UP -> {
-                sendKeyMessage(key)
+                view.sendKeyMessage(key)
             }
         }
         return super.onTouch(view, motionEvent)

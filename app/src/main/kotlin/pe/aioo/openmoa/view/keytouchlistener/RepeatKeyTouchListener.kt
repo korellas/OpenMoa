@@ -1,11 +1,14 @@
 package pe.aioo.openmoa.view.keytouchlistener
 
+import pe.aioo.openmoa.config.holdDelayMs
+import pe.aioo.openmoa.config.keyboardPreferences
+import pe.aioo.openmoa.config.Config
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.MotionEvent
 import android.view.View
+import pe.aioo.openmoa.view.sendKeyMessage
 import pe.aioo.openmoa.view.message.BaseKeyMessage
-import java.util.Timer
 
 class RepeatKeyTouchListener(
     context: Context,
@@ -14,33 +17,32 @@ class RepeatKeyTouchListener(
 
     constructor(context: Context, key: BaseKeyMessage) : this(context, { key })
 
-    @Volatile
-    private var elapsed = 0L
-    private var timer: Timer? = null
-
-    private fun startTimer() {
-        endTimer()
-        elapsed = 0L
-        keyProvider()?.let { sendKeyMessage(it) }
-        timer = kotlin.concurrent.timer(period = config.longPressRepeatTime) {
-            elapsed += config.longPressRepeatTime
-            if (elapsed >= config.longPressThresholdTime) {
-                keyProvider()?.let { sendKeyMessage(it) }
+    private var repeatingView: View? = null
+    private val repeatKey = object : Runnable {
+        override fun run() {
+            val view = repeatingView ?: return
+            if (!view.isAttachedToWindow || !view.isShown || view.windowVisibility != View.VISIBLE || !view.isPressed) {
+                endTimer()
+                return
             }
+            keyProvider()?.let(view::sendKeyMessage)
+            view.postDelayed(this, Config.longPressRepeatTime)
         }
     }
 
     fun endTimer() {
-        timer?.cancel()
-        timer = null
-        elapsed = 0L
+        repeatingView?.removeCallbacks(repeatKey)
+        repeatingView = null
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouch(view: View, motionEvent: MotionEvent): Boolean {
         when (motionEvent.action) {
             MotionEvent.ACTION_DOWN -> {
-                startTimer()
+                endTimer()
+                repeatingView = view
+                keyProvider()?.let(view::sendKeyMessage)
+                view.postDelayed(repeatKey, view.context.keyboardPreferences.holdDelayMs())
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 endTimer()

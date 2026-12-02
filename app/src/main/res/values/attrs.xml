@@ -8,4 +8,14 @@
     <attr name="keyForegroundLocked" format="color|reference" />
     <attr name="keyboardBackground" format="color|reference" />
 
+    <attr name="holdText" format="string" />
+    <attr name="holdAlternates" format="string" />
+    <attr name="functionKey" format="boolean" />
+
+    <attr name="functionKeyBackground" format="color" />
+    <declare-styleable name="EditableKey">
+        <attr name="functionKey" />
+        <attr name="holdText" />
+        <attr name="holdAlternates" />
+    </declare-styleable>
 </resources>

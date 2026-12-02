@@ -1,12 +1,10 @@
 package pe.aioo.openmoa.view.keyboardview
 
 import android.annotation.SuppressLint
+import pe.aioo.openmoa.view.sendKeyMessage
 import android.content.Context
-import android.content.Intent
 import android.util.AttributeSet
 import androidx.constraintlayout.widget.ConstraintLayout
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
-import pe.aioo.openmoa.OpenMoaIME
 import pe.aioo.openmoa.R
 import pe.aioo.openmoa.databinding.EmojiViewBinding
 import pe.aioo.openmoa.view.keytouchlistener.RepeatKeyTouchListener
@@ -37,13 +35,8 @@ class EmojiView : ConstraintLayout {
         inflate(context, R.layout.emoji_view, this)
         binding = EmojiViewBinding.bind(this)
 
-        val broadcastManager = LocalBroadcastManager.getInstance(context)
         binding.emojiPickerView.setOnEmojiPickedListener { item ->
-            broadcastManager.sendBroadcast(
-                Intent(OpenMoaIME.INTENT_ACTION).apply {
-                    putExtra(OpenMoaIME.EXTRA_NAME, item.emoji)
-                }
-            )
+            sendKeyMessage(pe.aioo.openmoa.view.message.StringKeyMessage(item.emoji))
         }
 
         binding.closeButton.setOnTouchListener(

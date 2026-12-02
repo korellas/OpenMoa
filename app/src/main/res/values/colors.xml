@@ -8,4 +8,12 @@
     <color name="key_foreground_muted">#444444</color>
     <color name="key_foreground_locked">#5E97EE</color>
 
+    <color name="custom_keyboard_background">#101116</color>
+    <color name="custom_key_background">#39393D</color>
+    <color name="custom_function_background">#202128</color>
+    <color name="custom_pressed_background">#4B4C54</color>
+    <color name="custom_key_text">#FAF9FF</color>
+    <color name="custom_hint_text">#C7C7D2</color>
+    <color name="custom_accent">#A9C6FF</color>
+
 </resources>

@@ -5,6 +5,8 @@ import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.core.view.ancestors
+import pe.aioo.openmoa.view.message.BaseKeyMessage
 import pe.aioo.openmoa.R
 import pe.aioo.openmoa.databinding.KeyboardFrameLayoutBinding
 
@@ -24,6 +26,8 @@ class KeyboardFrameLayout : FrameLayout {
         init()
     }
 
+    var onKeyMessage: ((BaseKeyMessage) -> Unit)? = null
+
     private lateinit var binding: KeyboardFrameLayoutBinding
 
     private fun init() {
@@ -41,4 +45,8 @@ class KeyboardFrameLayout : FrameLayout {
         binding.keyboardLayout.addView(view)
     }
 
+}
+
+internal fun View.sendKeyMessage(message: BaseKeyMessage) {
+    ancestors.filterIsInstance<KeyboardFrameLayout>().firstOrNull()?.onKeyMessage?.invoke(message)
 }

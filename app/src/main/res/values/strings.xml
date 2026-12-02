@@ -1,6 +1,7 @@
 <resources>
 
-    <string name="app_name">오픈모아</string>
+    <string name="app_name">한획 키보드</string>
+    <string name="settings_title">%1$s 설정</string>
     <string name="key_araea">ㆍ</string>
     <string name="key_area_select">영역선택</string>
     <string name="key_arrow">방향키</string>

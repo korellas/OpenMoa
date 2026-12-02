@@ -1,3 +1,5 @@
 package pe.aioo.openmoa.view.message
 
-open class BaseKeyMessage
+sealed class BaseKeyMessage
+
+class LiteralKeyMessage(val text: String) : BaseKeyMessage()

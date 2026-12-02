@@ -1,0 +1,126 @@
+package pe.aioo.openmoa.config
+
+import android.content.SharedPreferences
+import pe.aioo.openmoa.hangul.SwipeAngles
+import pe.aioo.openmoa.hangul.SwipeDirection
+import android.content.Context
+import android.view.ContextThemeWrapper
+import com.google.android.material.color.DynamicColors
+import pe.aioo.openmoa.R
+import pe.aioo.openmoa.view.message.SpecialKey
+
+val Context.keyboardPreferences get() = getSharedPreferences("keyboard", Context.MODE_PRIVATE)
+val Context.keyboardProfile get() = if (resources.configuration.smallestScreenWidthDp >= 600) "wide" else "compact"
+
+internal val holdDelays = listOf(0, 200, 300, 400, 500, 700)
+internal fun SharedPreferences.holdDelayMs(): Long {
+    val chosen = getInt("holdDelayMs", 0)
+    return (if (chosen in holdDelays && chosen != 0) chosen else android.view.ViewConfiguration.getLongPressTimeout()).toLong()
+}
+
+fun keyboardContext(context: Context): Context =
+    if (context.keyboardPreferences.getBoolean("customTheme", false))
+        customKeyboardContext(context, context.savedKeyboardColors())
+    else keyboardContext(context, context.keyboardPreferences.getBoolean("systemTheme", false))
+
+fun keyboardContext(context: Context, systemTheme: Boolean): Context =
+    if (systemTheme) {
+        DynamicColors.wrapContextIfAvailable(ContextThemeWrapper(context, R.style.Theme_OpenMoa))
+    } else {
+        ContextThemeWrapper(context, R.style.Theme_OpenMoa_Graphite)
+    }
+
+fun Context.keyboardHeightPx(profile: String): Int {
+    val metrics = resources.displayMetrics
+    val width = if (profile == "wide") metrics.widthPixels * .42f else metrics.widthPixels.toFloat()
+    return kotlin.math.round(minOf(width * .60f, resources.configuration.screenHeightDp * metrics.density * .40f)).toInt()
+}
+
+enum class BoardPosition(val label: String) {
+    FULL("전체 폭"), LEFT("왼쪽"), RIGHT("오른쪽"), SPLIT("좌우 분할")
+}
+
+fun SharedPreferences.boardPosition(profile: String, language: String): BoardPosition {
+    val initial = when {
+        profile != "wide" -> BoardPosition.FULL
+        language == "ko" -> BoardPosition.RIGHT
+        else -> BoardPosition.SPLIT
+    }
+    val old = getString("position.$profile", initial.name)
+    return BoardPosition.valueOf(getString("position.$profile.$language", old)!!)
+}
+
+fun SharedPreferences.boardWidth(profile: String, language: String, position: BoardPosition): Int {
+    val aligned = position == BoardPosition.LEFT || position == BoardPosition.RIGHT
+    val initial = when {
+        profile == "wide" && aligned -> 42
+        profile == "wide" && position == BoardPosition.SPLIT -> 88
+        aligned -> 68
+        else -> 100
+    }
+    return getInt("boardWidth.$profile.$language", initial).coerceIn(30, 100)
+}
+
+fun SharedPreferences.boardMargin(profile: String, language: String) =
+    getInt("boardMargin.$profile.$language", if (profile == "wide") 5 else 0).coerceIn(0, 25)
+
+fun SharedPreferences.splitGap(profile: String, language: String) =
+    getInt("splitGap.$profile.$language", if (profile == "wide") 27 else 14).coerceIn(4, 42)
+
+enum class KeyDimension(val label: String, val min: Int, val max: Int, val initial: Int, val unit: String) {
+    WIDTH("너비", 45, 160, 100, "%"),
+    HEIGHT("높이", 45, 160, 100, "%"),
+    X("가로 위치", -80, 80, 0, "dp"),
+    Y("세로 위치", -60, 60, 0, "dp"),
+    FONT("글자 크기", 8, 40, 18, "sp")
+}
+
+val assignableFunctions = mapOf(
+    SpecialKey.CLIPBOARD to "클립보드", SpecialKey.IMGBB to "ImgBB 사진",
+    SpecialKey.COPY to "복사", SpecialKey.PASTE to "붙여넣기", SpecialKey.CUT to "잘라내기",
+    SpecialKey.SELECT_ALL to "전체 선택", SpecialKey.BACKSPACE to "지우기", SpecialKey.ENTER to "엔터",
+    SpecialKey.LANGUAGE to "한/영", SpecialKey.HANJA_NUMBER_PUNCTUATION to "기호 전환",
+    SpecialKey.ARROW to "방향키", SpecialKey.EMOJI to "이모지", SpecialKey.SETTINGS to "설정"
+)
+
+enum class AnglePreset(val label: String) {
+    RIGHT("오른손용"), LEFT("왼손용"), BOTH("양손용"), CUSTOM("직접 설정")
+}
+
+fun SharedPreferences.anglePreset(): AnglePreset {
+    val previous = if (contains("gestureRotation") || contains("cardinalWidth")) AnglePreset.CUSTOM else AnglePreset.BOTH
+    return AnglePreset.valueOf(getString("anglePreset", previous.name)!!)
+}
+
+fun SharedPreferences.swipeAngles(preset: AnglePreset = anglePreset()): SwipeAngles {
+    return when (preset) {
+        AnglePreset.RIGHT -> SwipeAngles(-7)
+        AnglePreset.LEFT -> SwipeAngles(7)
+        AnglePreset.BOTH -> SwipeAngles()
+        AnglePreset.CUSTOM -> {
+            if (contains("angleEnd.0")) {
+                SwipeAngles.fromEnds(DoubleArray(SwipeDirection.values().size) { getFloat("angleEnd.$it", 0f).toDouble() })
+            } else SwipeAngles(getInt("gestureRotation", 0), getInt("cardinalWidth", 45))
+        }
+    }
+}
+
+fun SharedPreferences.saveSwipeAngles(angles: SwipeAngles) {
+    val changes = edit().putString("customHand", calibrationHand().name).putString("anglePreset", AnglePreset.CUSTOM.name)
+    angles.directions.indices.forEach { changes.putFloat("angleEnd.$it", angles.end(it).toFloat()) }
+    changes.apply()
+}
+
+fun SharedPreferences.calibrationHand(): AnglePreset = when (val preset = anglePreset()) {
+    AnglePreset.CUSTOM -> AnglePreset.valueOf(getString("customHand", AnglePreset.BOTH.name)!!)
+    else -> preset
+}
+
+fun SharedPreferences.keyAngles(profile: String, key: String, hand: AnglePreset = calibrationHand()): SwipeAngles {
+    val stored = getString("calibrated.$profile.$hand.$key", null) ?: getString("calibrated.$profile.$hand.*", null)
+    if (stored != null) return SwipeAngles.fromEnds(stored.split(',').map(String::toDouble).toDoubleArray())
+    return swipeAngles(if (hand == calibrationHand()) anglePreset() else hand)
+}
+
+fun SharedPreferences.keyDistance(profile: String, key: String, hand: AnglePreset = calibrationHand()) =
+    getInt("distance.$profile.$hand.$key", getInt("distance.$profile.$hand.*", getInt("gestureDistance", 16)))
