@@ -10,6 +10,7 @@ import pe.aioo.openmoa.view.KeyboardThumbnail
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.*
+import androidx.core.widget.doAfterTextChanged
 import pe.aioo.openmoa.config.*
 import pe.aioo.openmoa.stats.InputStatistics
 import pe.aioo.openmoa.view.EditableKey
@@ -24,6 +25,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
     private lateinit var controls: LinearLayout
     private var language = "ko"
     private var profile = "compact"
+    private var sampleText = ""
     private var themeEditor: KeyboardThemeEditor? = null
     private var editor = false
     private var undo: (() -> Unit)? = null
@@ -37,6 +39,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
         super.onCreate(state)
         language = state?.getString("language") ?: "ko"
         profile = state?.getString("profile") ?: keyboardProfile
+        sampleText = state?.getString("sampleText").orEmpty()
         selected = state?.getInt("selected") ?: View.NO_ID
         editor = state?.getBoolean("editor") ?: false
         field = KeyDimension.valueOf(state?.getString("field") ?: KeyDimension.WIDTH.name)
@@ -50,6 +53,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
         themeEditor?.let { out.putBundle("themeDraft", it.draftState()) }
         out.putString("language", language)
         out.putString("profile", profile)
+        out.putString("sampleText", sampleText)
         out.putInt("selected", selected)
         out.putBoolean("editor", editor)
         out.putString("field", field.name)
@@ -135,7 +139,10 @@ class SettingsActivity : KeyboardSettingsScreen() {
     private fun render() {
         themeEditor = null
         handlePageBack(editor) { editor = false; render() }
-        val shell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val shell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            isFocusableInTouchMode = true
+        }
         setContentView(shell)
         page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -153,10 +160,16 @@ class SettingsActivity : KeyboardSettingsScreen() {
         button(page, "키보드 선택") {
             getSystemService(android.view.inputmethod.InputMethodManager::class.java).showInputMethodPicker()
         }
-        heading(page, "내 자판")
+        page.addView(EditText(this).apply {
+            hint = "키보드 시험 입력"
+            minHeight = dp(48)
+            maxLines = 3
+            setText(sampleText)
+            doAfterTextChanged { sampleText = it.toString() }
+        })
         val profiles = listOf("커버 · 일반 화면", "펼친 화면")
         val wide = if (profile == "wide") 1 else 0
-        button(page, profiles[wide]) {
+        button(page, "편집할 화면 · ${profiles[wide]}") {
             choices("편집할 화면", profiles, wide) { profile = if (it == 1) "wide" else "compact"; render() }
         }
         val boards = row(page)
@@ -170,8 +183,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
                 render()
             }
         }
-        heading(page, "입력과 피드백")
-        button(page, "현재 입력 보정 상태", R.drawable.ic_graph) {
+        button(page, "입력 보정 상태", R.drawable.ic_graph) {
             startActivity(android.content.Intent(this, PracticeActivity::class.java).putExtra("showResult", true))
         }
         val holdOptions = holdDelays.map { if (it == 0) "시스템 설정" else "${it} ms" }
