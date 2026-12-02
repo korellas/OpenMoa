@@ -60,6 +60,7 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
     private var consumedHold = false
     var editing = false
     val keyId get() = "${board.tag}.${resources.getResourceEntryName(id)}"
+    internal val boardProfile get() = board.profile
     val geometryPrefix get() = "${board.profile}.$keyId."
     val defaultLabel get() = text.toString()
     val hasAssignment get() = tapLabel != null || holdLabel != null

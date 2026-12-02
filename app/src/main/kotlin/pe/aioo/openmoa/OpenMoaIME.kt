@@ -38,6 +38,7 @@ import pe.aioo.openmoa.databinding.OpenMoaImeBinding
 import pe.aioo.openmoa.hangul.HangulAssembler
 import pe.aioo.openmoa.view.keyboardview.*
 import pe.aioo.openmoa.view.keyboardview.qwerty.QuertyView
+import pe.aioo.openmoa.view.KeyLayout
 import pe.aioo.openmoa.view.message.BaseKeyMessage
 import pe.aioo.openmoa.view.message.LiteralKeyMessage
 import pe.aioo.openmoa.view.message.SpecialKeyMessage
@@ -98,6 +99,8 @@ class OpenMoaIME : InputMethodService() {
     private var themedContext: Context? = null
     private val hangulAssembler = HangulAssembler()
     private var imeMode = IMEMode.IME_KO
+    private var modeBeforeTrial: IMEMode? = null
+    private var inputProfile = ""
     private var previousImeMode = IMEMode.IME_KO
     private var composingText = ""
 
@@ -417,7 +420,7 @@ class OpenMoaIME : InputMethodService() {
                 is PhoneView -> it.setPageOrNextPage(0)
                 is ArrowView -> it.setSelectingOrToggleSelecting(false)
             }
-            val inset = if (mode == IMEMode.IME_KO && keyboardProfile == "compact") toDp(5) else 0
+            val inset = if (mode == IMEMode.IME_KO && inputProfile == "compact") toDp(5) else 0
             binding.keyboardFrameLayout.setPadding(0, inset, 0, inset)
             binding.keyboardFrameLayout.setKeyboardView(it)
         }
@@ -513,7 +516,8 @@ class OpenMoaIME : InputMethodService() {
         val view = LayoutInflater.from(ctx).inflate(R.layout.open_moa_ime, null)
         binding = OpenMoaImeBinding.bind(view)
         binding.keyboardFrameLayout.onKeyMessage = ::handleKeyMessage
-        binding.keyboardFrameLayout.layoutParams.height = keyboardHeightPx(keyboardProfile)
+        inputProfile = keyboardProfile
+        binding.keyboardFrameLayout.layoutParams.height = keyboardHeightPx(inputProfile)
         setKeyboard(imeMode)
         return view
     }
@@ -523,6 +527,27 @@ class OpenMoaIME : InputMethodService() {
         captureClipboard()
         statistics.resetSession()
         if (preferencesChanged) setInputView(onCreateInputView())
+        val trial = info?.takeIf { it.packageName == packageName }?.extras
+        val profile = trial?.getString(SettingsActivity.TRIAL_PROFILE)
+        val trialMode = when (trial?.getString(SettingsActivity.TRIAL_LANGUAGE)) {
+            "ko" -> IMEMode.IME_KO
+            "en" -> IMEMode.IME_EN
+            else -> null
+        }
+        val activeProfile = if (trialMode != null && (profile == "compact" || profile == "wide")) profile else keyboardProfile
+        if (inputProfile != activeProfile) {
+            inputProfile = activeProfile
+            for (mode in listOf(IMEMode.IME_KO, IMEMode.IME_EN)) {
+                keyboardViews.getValue(mode).findViewById<KeyLayout>(R.id.constraintLayout).apply {
+                    this.profile = activeProfile
+                    keys.forEach { it.refresh() }
+                    requestLayout()
+                }
+            }
+            binding.keyboardFrameLayout.layoutParams = binding.keyboardFrameLayout.layoutParams.apply {
+                height = keyboardHeightPx(activeProfile)
+            }
+        }
         keyboardViews[IMEMode.IME_KO]?.findViewById<pe.aioo.openmoa.view.KeyLayout>(R.id.constraintLayout)?.requestLayout()
         val action = if (info != null && info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION == 0)
             info.imeOptions and EditorInfo.IME_MASK_ACTION else EditorInfo.IME_ACTION_NONE
@@ -542,6 +567,11 @@ class OpenMoaIME : InputMethodService() {
             }
         }
         finishComposing()
+        if (trialMode != null) {
+            if (modeBeforeTrial == null) modeBeforeTrial = imeMode
+            setKeyboard(trialMode)
+            return
+        }
         if (info != null && info.packageName == packageName && (info.privateImeOptions == PracticeActivity.DRILL || info.privateImeOptions == PracticeActivity.FIELD)) {
             setKeyboard(IMEMode.IME_KO)
             return
@@ -595,6 +625,8 @@ class OpenMoaIME : InputMethodService() {
             (board as? pe.aioo.openmoa.view.KeyLayout)?.keys?.forEach { it.cancelHold() }
         }
         statistics.resetSession()
+        modeBeforeTrial?.let { imeMode = it }
+        modeBeforeTrial = null
         super.onFinishInputView(finishingInput)
     }
 

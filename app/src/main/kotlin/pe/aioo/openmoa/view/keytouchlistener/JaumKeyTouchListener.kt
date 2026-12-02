@@ -109,8 +109,8 @@ class JaumKeyTouchListener(
         when (motionEvent.action) {
             MotionEvent.ACTION_DOWN -> {
                 val hand = (view as EditableKey).inputHand
-                angles = prefs.keyAngles(view.context.keyboardProfile, key, hand)
-                threshold = view.context.keyDistancePx(view.context.keyboardProfile, key, hand)
+                angles = prefs.keyAngles(view.boardProfile, key, hand)
+                threshold = view.context.keyDistancePx(view.boardProfile, key, hand)
                 gesture = MoeumGestureProcessor(motionEvent.x, motionEvent.y, angles, threshold)
                 tracking = collectStatistics()
                 sentenceAngles = if ((view as EditableKey).sentenceReceiver != null) mutableListOf() else null
@@ -144,7 +144,7 @@ class JaumKeyTouchListener(
                 if (editable.practiceStroke(key, firstAngle, vowel))
                     return super.onTouch(view, motionEvent)
                 val stroke = if (tracking && collectStatistics()) {
-                    KeyStroke(key, view.context.keyboardProfile, edge, boundary, path.toList(),
+                    KeyStroke(key, editable.boardProfile, edge, boundary, path.toList(),
                         path.isEmpty() && longest >= threshold * .75f, view.left + view.width / 2,
                         view.top + view.height / 2, view.width, view.height, motionEvent.eventTime, editable.layoutScope, vowel)
                 } else null

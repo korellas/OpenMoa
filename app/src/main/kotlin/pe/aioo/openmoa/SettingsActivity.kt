@@ -1,6 +1,7 @@
 package pe.aioo.openmoa
 
 import android.app.AlertDialog
+import android.content.ComponentName
 import android.os.Bundle
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
@@ -9,6 +10,9 @@ import android.view.ViewConfiguration
 import pe.aioo.openmoa.view.KeyboardThumbnail
 import android.view.LayoutInflater
 import android.view.View
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import androidx.core.widget.doAfterTextChanged
 import pe.aioo.openmoa.config.*
@@ -18,6 +22,10 @@ import pe.aioo.openmoa.view.KeyLayout
 import kotlin.math.roundToInt
 
 class SettingsActivity : KeyboardSettingsScreen() {
+    companion object {
+        internal const val TRIAL_PROFILE = "pe.aioo.openmoa.trialProfile"
+        internal const val TRIAL_LANGUAGE = "pe.aioo.openmoa.trialLanguage"
+    }
     private val prefs by lazy { keyboardPreferences }
     private lateinit var page: LinearLayout
     private lateinit var preview: KeyLayout
@@ -160,13 +168,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
         button(page, "키보드 선택") {
             getSystemService(android.view.inputmethod.InputMethodManager::class.java).showInputMethodPicker()
         }
-        page.addView(EditText(this).apply {
-            hint = "키보드 시험 입력"
-            minHeight = dp(48)
-            maxLines = 3
-            setText(sampleText)
-            doAfterTextChanged { sampleText = it.toString() }
-        })
+        page.addView(sampleField())
         val profiles = listOf("커버 · 일반 화면", "펼친 화면")
         val wide = if (profile == "wide") 1 else 0
         button(page, "편집할 화면 · ${profiles[wide]}") {
@@ -176,11 +178,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
         for ((lang, name) in listOf("ko" to "한글", "en" to "영문")) {
             val layout = if (lang == "ko") R.layout.open_moa_view else R.layout.querty_view
             card(boards, "$name 자판 편집", KeyboardThumbnail(keyboardContext(this), layout, profile), false) {
-                language = lang
-                selected = View.NO_ID
-                undo = null
-                editor = true
-                render()
+                openEditor(lang)
             }
         }
         button(page, "입력 보정 상태", R.drawable.ic_graph) {
@@ -218,11 +216,50 @@ class SettingsActivity : KeyboardSettingsScreen() {
             R.layout.open_moa_view, "compact"), custom) { showThemeEditor() }
     }
 
+    private fun sampleField() = EditText(this).apply {
+        hint = "키보드 시험 입력"
+        minHeight = dp(48)
+        maxLines = 3
+        setText(sampleText)
+        setSelection(length())
+        doAfterTextChanged { sampleText = it.toString() }
+    }
+
+    private fun tryKeyboard() {
+        val manager = getSystemService(InputMethodManager::class.java)
+        if (manager.currentInputMethodInfo?.component != ComponentName(this, OpenMoaIME::class.java)) {
+            manager.showInputMethodPicker()
+            return
+        }
+        val input = sampleField().apply {
+            imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            getInputExtras(true).apply {
+                putString(TRIAL_PROFILE, profile)
+                putString(TRIAL_LANGUAGE, language)
+            }
+        }
+        val dialog = AlertDialog.Builder(this).setView(input)
+            .setPositiveButton("편집으로 돌아가기", null).create()
+        input.requestFocus()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        dialog.show()
+    }
+
+    private fun openEditor(lang: String, key: Int = View.NO_ID) {
+        language = lang
+        selected = key
+        undo = null
+        editor = true
+        render()
+    }
+
     private fun renderEditor(shell: LinearLayout) {
         val position = prefs.boardPosition(profile, language)
         val screen = if (profile == "wide") "펼친 화면" else "커버 · 일반 화면"
         val lang = if (language == "ko") "한글" else "영문"
-        heading(page, "$screen · $lang · ${position.label}")
+        val header = row(page)
+        heading(header, "$screen · $lang · ${position.label}").layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        button(header, "시험 입력") { tryKeyboard() }
         val toolbar = row(page)
         button(toolbar, "완료") { editor = false; render() }
         val positions = BoardPosition.values()
@@ -363,6 +400,8 @@ class SettingsActivity : KeyboardSettingsScreen() {
             text = "자음 키 가장자리 18%와 방향 경계 양쪽 5°를 셉니다. 입력 후 1.5초 안에 지우고 다시 1.5초 안에 비슷하게 입력하면 수정 후보로 집계합니다."
         })
         val totals = stats.totals()
+        val dialog = AlertDialog.Builder(this).setTitle("입력 통계")
+            .setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("닫기", null).create()
         val screen = if (profile == "wide") "펼친 화면" else "커버 · 일반 화면"
         val map = KeyboardThumbnail(keyboardContext(this), R.layout.open_moa_view, profile)
         val keys = map.board.keys.associateBy { it.defaultLabel }
@@ -379,13 +418,19 @@ class SettingsActivity : KeyboardSettingsScreen() {
             heading(panel, "자주 고쳐 누른 키")
             panel.addView(map, -1, dp(160))
             panel.addView(TextView(this).apply { text = "$screen · $source → $target · ${pair.value}회" })
+            val actions = row(panel)
+            for (label in listOf(source, target).distinct()) {
+                val key = keys[label] ?: continue
+                button(actions, "$label 키 편집") {
+                    dialog.dismiss()
+                    openEditor("ko", key.id)
+                }
+            }
         }
         panel.addView(TextView(this).apply {
             setPadding(0, dp(12), 0, 0)
             text = if (totals.isEmpty()) "집계된 입력이 없습니다." else totals.joinToString("\n") { "${it.key}   ${it.value}회" }
         })
-        val dialog = AlertDialog.Builder(this).setTitle("입력 통계")
-            .setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("닫기", null).create()
         button(panel, "통계 지우기") {
             AlertDialog.Builder(this).setMessage("이 기기에 저장한 입력 통계를 지울까요?")
                 .setNegativeButton("취소", null).setPositiveButton("지우기") { _, _ ->
