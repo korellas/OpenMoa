@@ -12,6 +12,8 @@ internal data class SentenceStroke(
     val retried: Boolean = false,
     val expectedTap: Boolean? = null,
     val contactIndex: Int? = null,
+    val expectedCoda: String? = null,
+    val appliedCoda: String? = null,
 ) {
     private val jamo = target?.let { HangulParser.disassemble(it) }
     val intendedVowel = jamo?.get(1)
@@ -103,4 +105,4 @@ internal data class SentenceStroke(
     }
 }
 
-internal typealias SentenceReceiver = (String, List<Double>, String?, Float) -> Unit
+internal typealias SentenceReceiver = (String, List<Double>, String?, Float, String?) -> Unit

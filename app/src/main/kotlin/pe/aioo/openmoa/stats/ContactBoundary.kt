@@ -19,8 +19,10 @@ internal data class ContactBoundary(val donor: String, val target: String, val s
     data class Evidence(val rule: ContactBoundary, val recovered: Int, val checked: Int)
 
     companion object {
-        fun read(prefs: SharedPreferences, scope: String): ContactBoundary? {
-            val v = prefs.getString("touchBoundary.$scope", null)?.split('|') ?: return null
+        fun read(prefs: SharedPreferences, scope: String) = decode(prefs.getString("touchBoundary.$scope", null))
+
+        fun decode(value: String?): ContactBoundary? {
+            val v = value?.split('|') ?: return null
             if (v.size != 4) return null
             val side = Side.entries.find { it.name == v[2] } ?: return null
             val percent = v[3].toIntOrNull()?.takeIf { it in 1..15 } ?: return null

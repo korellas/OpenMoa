@@ -169,6 +169,106 @@ class KeyboardLayoutTest {
         }
     }
 
+    @Test fun codaRuleChangesOnlyPlainTapsDuringCompositionAndKeepsEveryKeyInPlace() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        inst.runOnMainSync {
+            val ctx = keyboardContext(inst.targetContext)
+            val view = pe.aioo.openmoa.view.keyboardview.OpenMoaView(ctx)
+            val board = view.findViewById<KeyLayout>(R.id.constraintLayout)
+            board.profile = "coda-test"
+            val assembler = pe.aioo.openmoa.hangul.HangulAssembler()
+            board.acceptsSimpleCoda = { assembler.acceptsSimpleCoda }
+            val frame = pe.aioo.openmoa.view.KeyboardFrameLayout(ctx)
+            frame.setKeyboardView(view)
+            var committed = ""
+            frame.onKeyMessage = { message ->
+                if (message is pe.aioo.openmoa.view.message.StringKeyMessage)
+                    committed += assembler.appendJamo(message.key, message.codaCandidate).orEmpty()
+            }
+            fun layout() {
+                board.requestLayout()
+                board.measure(View.MeasureSpec.makeMeasureSpec(1000,View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(500,View.MeasureSpec.EXACTLY))
+                board.layout(0,0,1000,500)
+            }
+            fun rects() = board.keys.map { Rect(it.left,it.top,it.right,it.bottom) }.toList()
+            layout()
+            val before = rects()
+            val storage = "codaRules.${board.adaptiveScope}"
+            try {
+                ctx.keyboardPreferences.edit().putStringSet(storage,setOf("ㅌ|ㄴ|TOP|9")).apply()
+                layout()
+                assertEquals(before,rects())
+                val t = board.keys.single { it.defaultLabel == "ㅌ" }
+                val x = t.left + t.width / 2f
+                fun release(depth: Float, dx: Float = 0f) {
+                    val time = android.os.SystemClock.uptimeMillis()
+                    for ((action,offset) in listOf(android.view.MotionEvent.ACTION_DOWN to 0f,
+                        android.view.MotionEvent.ACTION_UP to dx)) {
+                        val event = android.view.MotionEvent.obtain(time,time+action,action,x+offset,t.top+t.height*depth,0)
+                        board.dispatchTouchEvent(event)
+                        event.recycle()
+                    }
+                }
+                fun start() {
+                    committed = ""
+                    assembler.clear()
+                    assembler.appendJamo("ㅇ")
+                    assembler.appendJamo("ㅡ")
+                }
+                start()
+                release(.07f)
+                assertEquals("은",assembler.getUnresolved())
+                assertEquals("으",assembler.appendJamo("ㅣ"))
+                assertEquals("티",assembler.getUnresolved())
+                start()
+                release(.5f)
+                assertEquals("읕",assembler.getUnresolved())
+                start()
+                release(.07f, 40 * ctx.resources.displayMetrics.density)
+                assertEquals("으타",committed + assembler.getUnresolved())
+            } finally { ctx.keyboardPreferences.edit().remove(storage).apply() }
+        }
+    }
+
+    @Test fun savedNieunBoundaryRestoresRowAlignmentAndStillRoutesTheTouch() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        inst.runOnMainSync {
+            val ctx = keyboardContext(inst.targetContext)
+            fun openBoard() = pe.aioo.openmoa.view.keyboardview.OpenMoaView(ctx)
+                .findViewById<KeyLayout>(R.id.constraintLayout).apply {
+                    profile = "saved-boundary-test"
+                    onSentenceDown = { _, _, _ -> }
+                    measure(View.MeasureSpec.makeMeasureSpec(1000,View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(500,View.MeasureSpec.EXACTLY))
+                    layout(0,0,1000,500)
+                }
+            fun rectangles(board: KeyLayout) = board.keys.associate { key ->
+                key.id to Rect(key.left,key.top,key.right,key.bottom)
+            }
+            val before = openBoard()
+            val pref = "touchBoundary.${before.profile}.${before.inputHand}"
+            try {
+                ctx.keyboardPreferences.edit().putString(pref,"ㄴ|ㅈ|TOP|15").apply()
+                val board = openBoard()
+                assertEquals(rectangles(before),rectangles(board))
+                val n = board.keys.single { it.defaultLabel == "ㄴ" }
+                val x = n.left + n.width / 2f
+                val observed = mutableListOf<String>()
+                board.practiceStroke = { key, _, _, _ -> observed.add(key); true }
+                for (depth in listOf(.10f,.25f)) {
+                    val time = android.os.SystemClock.uptimeMillis()
+                    for (action in listOf(android.view.MotionEvent.ACTION_DOWN,android.view.MotionEvent.ACTION_UP)) {
+                        val event = android.view.MotionEvent.obtain(time,time + action,action,x,n.top + n.height * depth,0)
+                        board.dispatchTouchEvent(event)
+                        event.recycle()
+                    }
+                }
+                assertEquals(listOf("ㅈ","ㄴ"),observed)
+            } finally { ctx.keyboardPreferences.edit().remove(pref).apply() }
+        }
+    }
+
     @Test fun privateFieldsExcludeStatistics() {
         val info = EditorInfo()
         for (variation in listOf(InputType.TYPE_TEXT_VARIATION_PASSWORD,

@@ -183,6 +183,7 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
     internal val sentenceReceiver get() = board.sentenceReceiver()
     internal val inputHand get() = board.inputHand
     internal val layoutScope get() = board.adaptiveScope
+    internal fun codaCandidate() = board.codaCandidate(defaultLabel, left + originX, top + originY)
     internal val reachDp get() = reach / density
 
     private fun sendAssignment(press: String) {

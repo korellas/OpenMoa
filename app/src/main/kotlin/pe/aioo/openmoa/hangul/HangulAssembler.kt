@@ -175,7 +175,20 @@ class HangulAssembler {
         }
     }
 
-    fun appendJamo(jamo: String): String? {
+    private var originalOnset: String? = null
+
+    internal val acceptsSimpleCoda get() = jamoList.size == 2 &&
+        jamoList[0].matches(JAEUM_REGEX) && jamoList[1].singleOrNull()?.let { it in 'ㅏ'..'ㅣ' } == true
+
+    fun appendJamo(input: String, codaCandidate: String? = null): String? {
+        originalOnset?.let { original ->
+            if (input.matches(MOEUM_REGEX)) jamoList[jamoList.lastIndex] = original
+        }
+        originalOnset = null
+        val jamo = if (codaCandidate != null && codaCandidate in simpleCodas && acceptsSimpleCoda) {
+            originalOnset = input
+            codaCandidate
+        } else input
         if (jamoList.isEmpty()) {
             jamoList.add(jamo)
             return null
@@ -212,6 +225,7 @@ class HangulAssembler {
     }
 
     fun removeLastJamo() {
+        originalOnset = null
         val lastJamo = jamoList.lastOrNull() ?: return
         val leading = when (lastJamo) {
             "ㄳ" -> "ㄱ"
@@ -230,6 +244,7 @@ class HangulAssembler {
     }
 
     fun clear() {
+        originalOnset = null
         jamoList.clear()
         moeumHistory.clear()
     }
@@ -242,6 +257,8 @@ class HangulAssembler {
     }
 
 }
+
+internal val simpleCodas = "ㄱㄲㄴㄷㄹㅁㅂㅅㅆㅇㅈㅊㅋㅌㅍㅎ".map(Char::toString)
 
 internal fun codaKeys(lastJamo: String): List<String> = when (lastJamo) {
     "ㄳ" -> listOf("ㄱ", "ㅅ")

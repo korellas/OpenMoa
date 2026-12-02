@@ -22,6 +22,21 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
         private set
     internal var layers = AdaptiveTouch.Layers(emptyList(), emptyList())
         private set
+    internal var virtualBoundaries = emptyList<ContactBoundary>()
+        private set
+    internal var acceptsSimpleCoda: () -> Boolean = { false }
+    internal var codaBoundaries = emptyList<ContactBoundary>()
+        private set
+
+    internal fun codaCandidate(key: String, x: Float, y: Float): String? {
+        if (codaBoundaries.isEmpty() || !acceptsSimpleCoda()) return null
+        val point = physical(x, y, "") ?: return null
+        if (point.key != key) return null
+        return codaBoundaries.asSequence().filter {
+            it.donor == key && adaptive.depth(it, point.x, point.y) < it.percent / 100f
+        }.minByOrNull { adaptive.depth(it, point.x, point.y) }?.target
+    }
+
     internal val adaptiveScope get() = "$profile.$inputHand.$layoutId"
     private var virtualStream = false
     private val owners = mutableMapOf<Int, EditableKey>()
@@ -35,19 +50,20 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
 
     internal fun resolvedKey(x: Float, y: Float): EditableKey? {
         val visible = keys.firstOrNull { it.visibility == VISIBLE && x >= it.left && x < it.right && y >= it.top && y < it.bottom } ?: return null
-        if (layers.virtual.isEmpty()) return visible
+        if (virtualBoundaries.isEmpty()) return visible
         val p = physical(x,y,"") ?: return visible
         if (visible.defaultLabel != p.key) return visible
-        val rule = layers.virtual.filter { it.donor == p.key }
+        val rule = virtualBoundaries.asSequence()
+            .filter { it.donor == p.key && adaptive.depth(it,p.x,p.y) < it.percent / 100f }
             .minByOrNull { adaptive.depth(it,p.x,p.y) } ?: return visible
-        return if (adaptive.depth(rule,p.x,p.y) < rule.percent / 100f) keys.first { it.defaultLabel == rule.target } else visible
+        return keys.first { it.defaultLabel == rule.target }
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
         val i = event.actionIndex
         if (action == MotionEvent.ACTION_DOWN) {
-            virtualStream = onSentenceDown != null && layers.virtual.isNotEmpty()
+            virtualStream = onSentenceDown != null && virtualBoundaries.isNotEmpty()
             owners.clear()
             pressedAt.clear()
         }
@@ -138,37 +154,6 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
     }
 
     internal fun supports(rule: ContactBoundary) = pair(rule) != null
-
-    private fun applyBoundary(rule: ContactBoundary): Boolean {
-        val (donor, target) = pair(rule) ?: return false
-        fun resize(key: EditableKey, left: Int = key.left, top: Int = key.top,
-                   right: Int = key.right, bottom: Int = key.bottom) {
-            key.measure(MeasureSpec.makeMeasureSpec(right - left, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(bottom - top, MeasureSpec.EXACTLY))
-            key.layout(left, top, right, bottom)
-        }
-        val dx = (donor.width * rule.percent / 100f).roundToInt()
-        val dy = (donor.height * rule.percent / 100f).roundToInt()
-        when (rule.side) {
-            ContactBoundary.Side.LEFT -> {
-                resize(donor, left = donor.left + dx)
-                resize(target, right = donor.left)
-            }
-            ContactBoundary.Side.RIGHT -> {
-                resize(donor, right = donor.right - dx)
-                resize(target, left = donor.right)
-            }
-            ContactBoundary.Side.TOP -> {
-                resize(donor, top = donor.top + dy)
-                resize(target, bottom = donor.top)
-            }
-            ContactBoundary.Side.BOTTOM -> {
-                resize(donor, bottom = donor.bottom - dy)
-                resize(target, top = donor.bottom)
-            }
-        }
-        return true
-    }
 
     private fun box(key: EditableKey) = KeyBox(key.left, key.top, key.right, key.bottom)
     private fun gridKeys() = keys.filter { it.visibility == VISIBLE && it.width > 0 && it.height > 0 }.toList()
@@ -278,25 +263,46 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
             top = bottom
         }
         val scope = "$profile.$inputHand"
-        boundaryAdjusted = tag == "ko" && (GridShift.decode(prefs.getString("touchGrid.$scope", null))?.let(::applyGrid) == true ||
-            ContactBoundary.read(prefs, scope)?.let(::applyBoundary) == true)
         if (tag != "ko") return
+        val gridApplied = GridShift.decode(prefs.getString("touchGrid.$scope", null))?.let(::applyGrid) == true
         val group = gridKeys().filter { it.assignmentLabel("tap") == null }
         adaptive = AdaptiveTouch(group.associate { it.defaultLabel to box(it) })
+        val saved = if (gridApplied) null else ContactBoundary.read(prefs,scope)?.takeIf { rule ->
+            rule.donor in adaptive.boxes && rule.target in adaptive.boxes && supports(rule)
+        }
         // Use manual layout parameters so the scaled settings preview shares the IME profile.
         val signature = buildList {
             add(position.ordinal); add(prefs.boardWidth(profile,language,position)); add(prefs.boardMargin(profile,language))
             add(prefs.splitGap(profile,language)); add(resources.configuration.orientation)
             add(prefs.getString("touchGrid.$scope",null).hashCode()); add(prefs.getString("touchBoundary.$scope",null).hashCode())
+            // Old normalized samples used the visibly resized rectangles.
+            if (saved != null) add("virtualBoundary".hashCode())
             group.forEach { key ->
                 add(key.id)
                 for (d in KeyDimension.entries) if (d != KeyDimension.FONT) add(key.dimension(d))
             }
         }
         layoutId = signature.hashCode().toUInt().toString(16)
-        val selected = if (prefs.getBoolean("adaptiveEnabled.$scope",true))
+        val enabled = prefs.getBoolean("adaptiveEnabled.$scope",true)
+        val selected = if (enabled)
             prefs.getStringSet("adaptiveRules.$adaptiveScope",emptySet()).orEmpty() else emptySet()
-        layers = adaptive.layers(selected)
+        val rules = if (saved == null) selected else {
+            val sameSeam = adaptive.edges.filter { (it.donor == saved.donor && it.target == saved.target) ||
+                (it.donor == saved.target && it.target == saved.donor) }
+            selected - sameSeam.map { it.encode() }.toSet()
+        }
+        layers = adaptive.layers(rules)
+        virtualBoundaries = listOfNotNull(saved) + layers.virtual
+        val commonRules = layers.visible + virtualBoundaries
+        val codaRules = if (enabled) prefs.getStringSet("codaRules.$adaptiveScope", emptySet()).orEmpty()
+            .mapNotNull(ContactBoundary::decode) else emptyList()
+        codaBoundaries = codaRules.filter { rule ->
+            supports(rule) && rule.target in pe.aioo.openmoa.hangul.simpleCodas &&
+                adaptive.edges.any { it.copy(percent = rule.percent) == rule } &&
+                commonRules.none { (it.donor == rule.donor && it.target == rule.target) ||
+                    (it.donor == rule.target && it.target == rule.donor) } &&
+                codaRules.none { it.donor == rule.target && it.target == rule.donor }
+        }
         val adjusted = group.associateWith { box(it) }.toMutableMap()
         for (edge in layers.visible) {
             val (donor,target) = pair(edge) ?: continue
@@ -327,6 +333,6 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
             key.measure(MeasureSpec.makeMeasureSpec(rect.width,MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(rect.height,MeasureSpec.EXACTLY))
             key.layout(rect.l,rect.t,rect.r,rect.b)
         }
-        boundaryAdjusted = boundaryAdjusted || layers.visible.isNotEmpty() || layers.virtual.isNotEmpty()
+        boundaryAdjusted = gridApplied || layers.visible.isNotEmpty() || virtualBoundaries.isNotEmpty()
     }
 }

@@ -24,6 +24,22 @@ class AdaptiveTouchTest {
         assertTrue(model.evaluate(trial,"other").none { it.checked })
     }
 
+    @Test fun codaWidthIsFrozenOnFirstPassageAndRequiresLosslessIndependentTapEvidence() {
+        fun tap(key: String, y: Float, aim: String, prompt: String) =
+            sample(key, y, aim, prompt).copy(role = TouchRole.SIMPLE_CODA, plainCodaTap = true)
+        val data = listOf(tap("ㄷ",.077f,"ㄱ","A"), tap("ㄷ",.04f,"ㄱ","A"),
+            tap("ㄷ",.075f,"ㄱ","B"), tap("ㄷ",.12f,"ㄷ","B"), tap("ㄱ",.93f,"ㄱ","B"))
+        fun fit(points: List<KeyContact>) = model.evaluate(points,"board",coda=true)
+            .single { it.rule.donor == "ㄷ" && it.rule.target == "ㄱ" }
+        assertEquals(8, fit(data).rule.percent)
+        assertTrue(fit(data).checked)
+        assertFalse(model.evaluate(data,"board").any { it.checked })
+        assertFalse(fit(data + tap("ㄷ",.04f,"ㄷ","C")).checked)
+        assertFalse(fit(data.map { it.copy(plainCodaTap=false) }).checked)
+        assertFalse(fit(data.map { it.copy(role=TouchRole.ONSET) }).checked)
+        assertFalse(fit(data.map { it.copy(physical=it.physical!!.copy(prompt="A")) }).checked)
+    }
+
     @Test fun consistentSeamIsVisibleWhileRemainingPairIsVirtual() {
         val pairs = setOf("ㄷ|ㄱ|TOP|5","ㄹ|ㄴ|TOP|5","ㄱ|ㄴ|RIGHT|5")
         val layers = model.layers(pairs)

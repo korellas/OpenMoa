@@ -5,6 +5,36 @@ import org.junit.Test
 
 // FIXME: Add more tests
 class HangulAssemblerTest {
+    @Test fun provisionalCodaOnlyAffectsAnOpenSyllableAndRestoresTheOriginalOnset() {
+        val a = HangulAssembler()
+        fun feed(vararg keys: String) = keys.forEach { a.appendJamo(it) }
+        feed("ㅇ", "ㅡ")
+        a.appendJamo("ㅌ", "ㄴ")
+        Assert.assertEquals("은", a.getUnresolved())
+        Assert.assertEquals("으", a.appendJamo("ㅣ"))
+        Assert.assertEquals("티", a.getUnresolved())
+        a.clear()
+        feed("ㅇ", "ㅡ")
+        a.appendJamo("ㅌ", "ㄴ")
+        a.removeLastJamo()
+        Assert.assertEquals("으", a.getUnresolved())
+        a.appendJamo("ㅣ")
+        Assert.assertEquals("의", a.getUnresolved())
+        a.clear()
+        feed("ㅎ", "ㅏ", "ㄹ")
+        a.appendJamo("ㅌ", "ㄴ")
+        Assert.assertEquals("핥", a.getUnresolved())
+        a.clear()
+        a.appendJamo("ㅌ", "ㄴ")
+        a.appendJamo("ㅏ")
+        Assert.assertEquals("타", a.getUnresolved())
+        for ((initial, vowel, syllable) in listOf(Triple("ㄲ","ㅡ","끝"), Triple("ㅂ","ㅏ","밭"))) {
+            a.clear()
+            feed(initial, vowel, "ㅌ")
+            Assert.assertEquals(syllable, a.getUnresolved())
+        }
+    }
+
 
     @Test
     fun testAssembleSimpleHangul() {

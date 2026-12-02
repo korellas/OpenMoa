@@ -62,6 +62,9 @@ class SentenceFeedbackTest {
                 root.descendants.filterIsInstance<Button>().single { it.text == "경계 확인 결과 보기" }.performClick()
                 val active = root.descendants.filterIsInstance<ContactBoard>().single().board
                 assertEquals("ㅈ",active.layers.virtual.single().target)
+                assertTrue(root.descendants.filterIsInstance<TextView>().any {
+                    it.text.startsWith("방금 확인한 ㄷ · ㅈ") && it.text.contains("키별 입력 경계 보정")
+                })
                 assertTrue(prefs.getStringSet(ruleKey,emptySet())!!.isNotEmpty())
                 result.finish()
             }
@@ -92,6 +95,22 @@ class SentenceFeedbackTest {
                 assertFalse(views.descendants.any { it is EditText })
                 views.descendants.filterIsInstance<RadioButton>().first { it.text == AnglePreset.LEFT.label }.performClick()
                 val input = views.descendants.filterIsInstance<EditText>().single()
+                input.requestFocus()
+                input.setText("작으")
+                input.setSelection(input.length())
+                val measurementBoard = ContactBoard(ctx, display, AnglePreset.LEFT, emptyList()).board
+                val tieut = measurementBoard.keys.single { it.defaultLabel == "ㅌ" }
+                PracticeActivity.contact!!.invoke(measurementBoard, tieut.x + tieut.width / 2, tieut.y + 1)
+                PracticeActivity.sample!!.invoke("ㅌ", emptyList(), null, 1f, null)
+                val wrong = records.contacts().single()
+                assertEquals(TouchRole.SIMPLE_CODA, wrong.role)
+                assertTrue(wrong.plainCodaTap)
+                assertEquals("ㄴ", wrong.intended)
+                val stroke = records.read().single()
+                assertEquals(0, stroke.contactIndex)
+                assertEquals("ㄴ", stroke.expectedCoda)
+                assertEquals("ㅌ", stroke.key)
+                records.clear()
                 input.setText("작ㄴ다배 위에서")
                 val marked = input.text.getSpans(0, input.length(), android.text.style.ForegroundColorSpan::class.java)
                     .map { input.text.getSpanStart(it) }
@@ -131,9 +150,12 @@ class SentenceFeedbackTest {
                 assertEquals(10,prefs.keyDistance(display,"ㄱ"))
                 assertEquals(pe.aioo.openmoa.hangul.SwipeDirection.RIGHT, prefs.keyAngles(display,"ㄱ").classify(24.0).first)
                 assertTrue(status("타점 보정").contains("적용 중"))
+                assertTrue(status("키별 입력 경계").contains("ㄷ→ㅈ"))
+                assertTrue(status("키별 입력 경계").contains("저장한 보정"))
                 assertTrue(status("긋기 각도 보정").contains("적용 중"))
                 assertTrue(board().boundaryAdjusted)
-                assertTrue(bounds(board()).right > before.right)
+                assertEquals(before, bounds(board()))
+                assertEquals("ㅈ", board().resolvedKey(before.right + 0.5f, before.exactCenterY())?.defaultLabel)
                 assertFalse(prefs.contains("distance.$display.RIGHT.*"))
                 result.finish()
             }

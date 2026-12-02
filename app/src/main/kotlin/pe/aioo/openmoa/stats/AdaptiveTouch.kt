@@ -34,12 +34,25 @@ internal class AdaptiveTouch(val boxes: Map<String, KeyBox>) {
 
     data class Evidence(val rule: ContactBoundary, val recovered: Int, val lost: Int, val checked: Boolean, val neighbourShare: Double?, val unlabeled: Int, val historicMisses: Int, val historicEstimate: Boolean)
 
-    fun evaluate(contacts: List<KeyContact>, layout: String): List<Evidence> {
-        val recent = contacts.takeLast(1600).filter { it.physical?.layout == layout }
-        val historic = contacts.takeLast(1600).filter { it.physical == null && !it.adjusted && it.x != null && it.y != null }.groupBy { it.key }
+    fun evaluate(contacts: List<KeyContact>, layout: String, coda: Boolean = false): List<Evidence> {
+        val eligible = contacts.takeLast(1600).filter {
+            if (coda) it.role == TouchRole.SIMPLE_CODA && it.plainCodaTap && it.key == it.physical?.key
+            else it.role == null || it.role == TouchRole.ONSET
+        }
+        val recent = eligible.filter { it.physical?.layout == layout }
+        val historic = eligible.filter { it.physical == null && !it.adjusted && it.x != null && it.y != null }.groupBy { it.key }
         val byKey = recent.groupBy { it.physical!!.key }
-        return edges.map { edge ->
-            val donor = byKey[edge.donor].orEmpty()
+        return edges.filter { !coda || it.target in pe.aioo.openmoa.hangul.simpleCodas }.map { base ->
+            val donor = byKey[base.donor].orEmpty()
+            // Fit the coda strip on the first passage with a nearby labeled miss.
+            // The later passage used for verification cannot increase this width.
+            val edge = if (coda) {
+                val nearby = donor.filter { it.intended == base.target && depth(base,it.physical!!.x,it.physical.y) < .15f }
+                val firstPassage = nearby.firstOrNull()?.physical?.prompt
+                val width = nearby.filter { it.physical!!.prompt == firstPassage }
+                    .maxOfOrNull { depth(base,it.physical!!.x,it.physical.y) } ?: 0f
+                base.copy(percent = (1 + (width * 100).toInt()).coerceIn(base.percent,15))
+            } else base
             fun distance(c: KeyContact) = depth(edge, c.physical!!.x, c.physical.y)
             val strip = donor.filter { distance(it) < edge.percent / 100f }
             val wins = strip.filter { it.intended == edge.target }
@@ -50,7 +63,7 @@ internal class AdaptiveTouch(val boxes: Map<String, KeyBox>) {
             val (training,validation) = strip.partition { it.physical!!.prompt == first }
             fun gain(samples: List<KeyContact>) = samples.count { it.intended == edge.target } -
                 5 * samples.count { it.intended == edge.donor }
-            val checked = wins.size >= 3 && gain(training) > 0 && gain(validation) > 0 && wins.any { win ->
+            val checked = (!coda || losses == 0) && wins.size >= 3 && gain(training) > 0 && gain(validation) > 0 && wins.any { win ->
                 val prompt = win.physical!!.prompt
                 prompt != first && donor.any { it.intended == edge.donor && it.physical!!.prompt == prompt && distance(it) <= .18f } &&
                     byKey[edge.target].orEmpty().any { it.intended == edge.target && it.physical!!.prompt == prompt && distance(it) >= .82f }
@@ -109,14 +122,19 @@ internal class AdaptiveTouch(val boxes: Map<String, KeyBox>) {
         return Layers(visible, rules - visible.toSet())
     }
 
-    fun challengeText(a: String, b: String, passages: List<String>, previous: String?): String? {
-        fun initial(c: Char) = if (c in '가'..'힣') consonants[(c - '가') / 588] else ' '
+    fun challengeText(a: String, b: String, passages: List<String>, previous: String?, coda: Boolean = false): String? {
+        fun letter(c: Char): Char {
+            if (c !in '가'..'힣') return ' '
+            val syllable = c - '가'
+            return if (coda) " ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ"[syllable % 28]
+                else consonants[syllable / 588]
+        }
         val alternatives = passages.filterNot { previous != null && previous in it }
         val phrases = alternatives.flatMap { it.split(' ').windowed(5, partialWindows = true).map { words -> words.joinToString(" ") } }
-        return phrases.filter { it != previous && it.any { c -> initial(c) == a.single() } && it.any { c -> initial(c) == b.single() } }
+        return phrases.filter { it != previous && it.any { c -> letter(c) == a.single() } && it.any { c -> letter(c) == b.single() } }
             .maxByOrNull { phrase ->
-                val left = phrase.count { initial(it) == a.single() }
-                val right = phrase.count { initial(it) == b.single() }
+                val left = phrase.count { letter(it) == a.single() }
+                val right = phrase.count { letter(it) == b.single() }
                 minOf(left,right) * 10 - abs(left-right)
             }
     }

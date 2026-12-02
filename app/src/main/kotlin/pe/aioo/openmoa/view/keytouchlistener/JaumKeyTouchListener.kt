@@ -139,7 +139,8 @@ class JaumKeyTouchListener(
                 val longest = gesture?.longest ?: 0f
                 gesture = null
                 val editable = view as EditableKey
-                sentenceAngles?.let { editable.sentenceReceiver?.invoke(key, it, vowel, editable.reachDp) }
+                val codaCandidate = if (vowel == null && longest <= threshold) editable.codaCandidate() else null
+                sentenceAngles?.let { editable.sentenceReceiver?.invoke(key, it, vowel, editable.reachDp, codaCandidate) }
                 sentenceAngles = null
                 if (editable.practiceStroke(key, firstAngle, vowel))
                     return super.onTouch(view, motionEvent)
@@ -148,7 +149,7 @@ class JaumKeyTouchListener(
                         path.isEmpty() && longest >= threshold * .75f, view.left + view.width / 2,
                         view.top + view.height / 2, view.width, view.height, motionEvent.eventTime, editable.layoutScope, vowel)
                 } else null
-                view.sendKeyMessage(StringKeyMessage(key, stroke))
+                view.sendKeyMessage(StringKeyMessage(key, stroke, codaCandidate = codaCandidate))
                 vowel?.let { view.sendKeyMessage(StringKeyMessage(it, gestureContinuation = true)) }
             }
         }

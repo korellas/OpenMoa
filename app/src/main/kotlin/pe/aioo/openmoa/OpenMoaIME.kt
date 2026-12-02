@@ -392,7 +392,7 @@ class OpenMoaIME : InputMethodService() {
                             0, composingText.length - it.length
                         )
                     }
-                    hangulAssembler.appendJamo(key)?.let {
+                    hangulAssembler.appendJamo(key, message.codaCandidate)?.let {
                         composingText += it
                     }
                     hangulAssembler.getUnresolved()?.let {
@@ -488,6 +488,7 @@ class OpenMoaIME : InputMethodService() {
                             PracticeActivity.stroke?.invoke(key, angle, vowel, distance) == true
                         else false
                     }
+                    acceptsSimpleCoda = { hangulAssembler.acceptsSimpleCoda }
                     measurementHand = {
                         val info = currentInputEditorInfo
                         if (info?.packageName == packageName && (info.privateImeOptions == PracticeActivity.FIELD ||
