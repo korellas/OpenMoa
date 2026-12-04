@@ -497,7 +497,7 @@
     <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/vKey"
         style="@style/KeyStyle"
-        app:holdText="‥"
+        app:holdText=":"
         android:text="v"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintVertical_chainStyle="spread"
