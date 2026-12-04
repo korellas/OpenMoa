@@ -34,6 +34,11 @@ internal class AdaptiveTouch(val boxes: Map<String, KeyBox>) {
 
     data class Evidence(val rule: ContactBoundary, val recovered: Int, val lost: Int, val checked: Boolean, val neighbourShare: Double?, val unlabeled: Int, val historicMisses: Int, val historicEstimate: Boolean)
 
+    fun codaTarget(point: PhysicalTouch, rules: List<ContactBoundary>): String? =
+        rules.asSequence().filter {
+            it.donor == point.key && depth(it, point.x, point.y) < it.percent / 100f
+        }.minByOrNull { depth(it, point.x, point.y) }?.target
+
     fun evaluate(contacts: List<KeyContact>, layout: String, coda: Boolean = false): List<Evidence> {
         val eligible = contacts.takeLast(1600).filter {
             if (coda) it.role == TouchRole.SIMPLE_CODA && it.plainCodaTap && it.key == it.physical?.key

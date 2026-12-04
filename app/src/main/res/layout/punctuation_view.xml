@@ -1,28 +1,160 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.constraintlayout.widget.ConstraintLayout
+<pe.aioo.openmoa.view.KeyLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
+    android:tag="symbols"
     android:id="@+id/constraintLayout"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
     <!-- First Line -->
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
+        android:id="@+id/oneKey"
+        app:functionKey="true"
+        style="@style/KeyStyle"
+        android:text="1"
+        app:layout_constraintHorizontal_chainStyle="spread"
+        app:layout_constraintVertical_chainStyle="spread"
+        app:layout_constraintHorizontal_weight="1"
+        app:layout_constraintVertical_weight="0.7"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toTopOf="@+id/qKey"
+        app:layout_constraintLeft_toLeftOf="parent"
+        app:layout_constraintRight_toLeftOf="@+id/twoKey"/>
+
+    <pe.aioo.openmoa.view.EditableKey
+        android:id="@+id/twoKey"
+        app:functionKey="true"
+        style="@style/KeyStyle"
+        android:text="2"
+        app:layout_constraintHorizontal_chainStyle="spread"
+        app:layout_constraintVertical_chainStyle="spread"
+        app:layout_constraintHorizontal_weight="1"
+        app:layout_constraintTop_toTopOf="@+id/oneKey"
+        app:layout_constraintBottom_toBottomOf="@+id/oneKey"
+        app:layout_constraintLeft_toRightOf="@+id/oneKey"
+        app:layout_constraintRight_toLeftOf="@+id/threeKey" />
+
+    <pe.aioo.openmoa.view.EditableKey
+        android:id="@+id/threeKey"
+        app:functionKey="true"
+        style="@style/KeyStyle"
+        android:text="3"
+        app:layout_constraintHorizontal_chainStyle="spread"
+        app:layout_constraintVertical_chainStyle="spread"
+        app:layout_constraintHorizontal_weight="1"
+        app:layout_constraintTop_toTopOf="@+id/oneKey"
+        app:layout_constraintBottom_toBottomOf="@+id/oneKey"
+        app:layout_constraintLeft_toRightOf="@+id/twoKey"
+        app:layout_constraintRight_toLeftOf="@+id/fourKey" />
+
+    <pe.aioo.openmoa.view.EditableKey
+        android:id="@+id/fourKey"
+        app:functionKey="true"
+        style="@style/KeyStyle"
+        android:text="4"
+        app:layout_constraintHorizontal_chainStyle="spread"
+        app:layout_constraintVertical_chainStyle="spread"
+        app:layout_constraintHorizontal_weight="1"
+        app:layout_constraintTop_toTopOf="@+id/oneKey"
+        app:layout_constraintBottom_toBottomOf="@+id/oneKey"
+        app:layout_constraintLeft_toRightOf="@+id/threeKey"
+        app:layout_constraintRight_toLeftOf="@+id/fiveKey" />
+
+    <pe.aioo.openmoa.view.EditableKey
+        android:id="@+id/fiveKey"
+        app:functionKey="true"
+        style="@style/KeyStyle"
+        android:text="5"
+        app:layout_constraintHorizontal_chainStyle="spread"
+        app:layout_constraintVertical_chainStyle="spread"
+        app:layout_constraintHorizontal_weight="1"
+        app:layout_constraintTop_toTopOf="@+id/oneKey"
+        app:layout_constraintBottom_toBottomOf="@+id/oneKey"
+        app:layout_constraintLeft_toRightOf="@+id/fourKey"
+        app:layout_constraintRight_toLeftOf="@+id/sixKey" />
+
+    <pe.aioo.openmoa.view.EditableKey
+        android:id="@+id/sixKey"
+        app:functionKey="true"
+        style="@style/KeyStyle"
+        android:text="6"
+        app:layout_constraintHorizontal_chainStyle="spread"
+        app:layout_constraintVertical_chainStyle="spread"
+        app:layout_constraintHorizontal_weight="1"
+        app:layout_constraintTop_toTopOf="@+id/oneKey"
+        app:layout_constraintBottom_toBottomOf="@+id/oneKey"
+        app:layout_constraintLeft_toRightOf="@+id/fiveKey"
+        app:layout_constraintRight_toLeftOf="@+id/sevenKey" />
+
+    <pe.aioo.openmoa.view.EditableKey
+        android:id="@+id/sevenKey"
+        app:functionKey="true"
+        style="@style/KeyStyle"
+        android:text="7"
+        app:layout_constraintHorizontal_chainStyle="spread"
+        app:layout_constraintVertical_chainStyle="spread"
+        app:layout_constraintHorizontal_weight="1"
+        app:layout_constraintTop_toTopOf="@+id/oneKey"
+        app:layout_constraintBottom_toBottomOf="@+id/oneKey"
+        app:layout_constraintLeft_toRightOf="@+id/sixKey"
+        app:layout_constraintRight_toLeftOf="@+id/eightKey" />
+
+    <pe.aioo.openmoa.view.EditableKey
+        android:id="@+id/eightKey"
+        app:functionKey="true"
+        style="@style/KeyStyle"
+        android:text="8"
+        app:layout_constraintHorizontal_chainStyle="spread"
+        app:layout_constraintVertical_chainStyle="spread"
+        app:layout_constraintHorizontal_weight="1"
+        app:layout_constraintTop_toTopOf="@+id/oneKey"
+        app:layout_constraintBottom_toBottomOf="@+id/oneKey"
+        app:layout_constraintLeft_toRightOf="@+id/sevenKey"
+        app:layout_constraintRight_toLeftOf="@+id/nineKey" />
+
+    <pe.aioo.openmoa.view.EditableKey
+        android:id="@+id/nineKey"
+        app:functionKey="true"
+        style="@style/KeyStyle"
+        android:text="9"
+        app:layout_constraintHorizontal_chainStyle="spread"
+        app:layout_constraintVertical_chainStyle="spread"
+        app:layout_constraintHorizontal_weight="1"
+        app:layout_constraintTop_toTopOf="@+id/oneKey"
+        app:layout_constraintBottom_toBottomOf="@+id/oneKey"
+        app:layout_constraintLeft_toRightOf="@+id/eightKey"
+        app:layout_constraintRight_toLeftOf="@+id/zeroKey" />
+
+    <pe.aioo.openmoa.view.EditableKey
+        android:id="@+id/zeroKey"
+        app:functionKey="true"
+        style="@style/KeyStyle"
+        android:text="0"
+        app:layout_constraintHorizontal_chainStyle="spread"
+        app:layout_constraintVertical_chainStyle="spread"
+        app:layout_constraintHorizontal_weight="1"
+        app:layout_constraintTop_toTopOf="@+id/oneKey"
+        app:layout_constraintBottom_toBottomOf="@+id/oneKey"
+        app:layout_constraintLeft_toRightOf="@+id/nineKey"
+        app:layout_constraintRight_toRightOf="parent" />
+
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/qKey"
         style="@style/KeyStyle"
         tools:text="1"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintVertical_chainStyle="spread"
         app:layout_constraintHorizontal_weight="1"
-        app:layout_constraintVertical_weight="1.25"
-        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintVertical_weight="1"
+        app:layout_constraintTop_toBottomOf="@+id/oneKey"
         app:layout_constraintBottom_toTopOf="@+id/beforeASpace"
         app:layout_constraintLeft_toLeftOf="parent"
         app:layout_constraintRight_toLeftOf="@+id/wKey"/>
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/wKey"
         style="@style/KeyStyle"
         tools:text="2"
@@ -34,7 +166,7 @@
         app:layout_constraintLeft_toRightOf="@+id/qKey"
         app:layout_constraintRight_toLeftOf="@+id/eKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/eKey"
         style="@style/KeyStyle"
         tools:text="3"
@@ -46,7 +178,7 @@
         app:layout_constraintLeft_toRightOf="@+id/wKey"
         app:layout_constraintRight_toLeftOf="@+id/rKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/rKey"
         style="@style/KeyStyle"
         tools:text="4"
@@ -58,7 +190,7 @@
         app:layout_constraintLeft_toRightOf="@+id/eKey"
         app:layout_constraintRight_toLeftOf="@+id/tKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/tKey"
         style="@style/KeyStyle"
         tools:text="5"
@@ -70,7 +202,7 @@
         app:layout_constraintLeft_toRightOf="@+id/rKey"
         app:layout_constraintRight_toLeftOf="@+id/yKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/yKey"
         style="@style/KeyStyle"
         tools:text="6"
@@ -82,7 +214,7 @@
         app:layout_constraintLeft_toRightOf="@+id/tKey"
         app:layout_constraintRight_toLeftOf="@+id/uKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/uKey"
         style="@style/KeyStyle"
         tools:text="7"
@@ -94,7 +226,7 @@
         app:layout_constraintLeft_toRightOf="@+id/yKey"
         app:layout_constraintRight_toLeftOf="@+id/iKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/iKey"
         style="@style/KeyStyle"
         tools:text="8"
@@ -106,7 +238,7 @@
         app:layout_constraintLeft_toRightOf="@+id/uKey"
         app:layout_constraintRight_toLeftOf="@+id/oKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/oKey"
         style="@style/KeyStyle"
         tools:text="9"
@@ -118,7 +250,7 @@
         app:layout_constraintLeft_toRightOf="@+id/iKey"
         app:layout_constraintRight_toLeftOf="@+id/pKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/pKey"
         style="@style/KeyStyle"
         tools:text="0"
@@ -139,13 +271,13 @@
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintVertical_chainStyle="spread"
         app:layout_constraintHorizontal_weight="0.5"
-        app:layout_constraintVertical_weight="1.25"
+        app:layout_constraintVertical_weight="1"
         app:layout_constraintTop_toBottomOf="@+id/qKey"
         app:layout_constraintBottom_toTopOf="@+id/nextKey"
         app:layout_constraintLeft_toLeftOf="parent"
         app:layout_constraintRight_toLeftOf="@+id/aKey"/>
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/aKey"
         style="@style/KeyStyle"
         tools:text="-"
@@ -157,7 +289,7 @@
         app:layout_constraintLeft_toRightOf="@+id/beforeASpace"
         app:layout_constraintRight_toLeftOf="@+id/sKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/sKey"
         style="@style/KeyStyle"
         tools:text="\@"
@@ -169,7 +301,7 @@
         app:layout_constraintLeft_toRightOf="@+id/aKey"
         app:layout_constraintRight_toLeftOf="@+id/dKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/dKey"
         style="@style/KeyStyle"
         tools:text="*"
@@ -181,7 +313,7 @@
         app:layout_constraintLeft_toRightOf="@+id/sKey"
         app:layout_constraintRight_toLeftOf="@+id/fKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/fKey"
         style="@style/KeyStyle"
         tools:text="^"
@@ -193,7 +325,7 @@
         app:layout_constraintLeft_toRightOf="@+id/dKey"
         app:layout_constraintRight_toLeftOf="@+id/gKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/gKey"
         style="@style/KeyStyle"
         tools:text=":"
@@ -205,7 +337,7 @@
         app:layout_constraintLeft_toRightOf="@+id/fKey"
         app:layout_constraintRight_toLeftOf="@+id/hKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/hKey"
         style="@style/KeyStyle"
         tools:text=";"
@@ -217,7 +349,7 @@
         app:layout_constraintLeft_toRightOf="@+id/gKey"
         app:layout_constraintRight_toLeftOf="@+id/jKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/jKey"
         style="@style/KeyStyle"
         tools:text="("
@@ -229,7 +361,7 @@
         app:layout_constraintLeft_toRightOf="@+id/hKey"
         app:layout_constraintRight_toLeftOf="@+id/kKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/kKey"
         style="@style/KeyStyle"
         tools:text=")"
@@ -241,7 +373,7 @@
         app:layout_constraintLeft_toRightOf="@+id/jKey"
         app:layout_constraintRight_toLeftOf="@+id/lKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/lKey"
         style="@style/KeyStyle"
         tools:text="~"
@@ -267,20 +399,21 @@
 
     <!-- Third Line -->
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/nextKey"
+        app:functionKey="true"
         style="@style/KeyStyle"
         tools:text="1/5︎"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintVertical_chainStyle="spread"
         app:layout_constraintHorizontal_weight="1.5"
-        app:layout_constraintVertical_weight="1.25"
+        app:layout_constraintVertical_weight="1"
         app:layout_constraintTop_toBottomOf="@+id/beforeASpace"
         app:layout_constraintBottom_toTopOf="@+id/languageKey"
         app:layout_constraintLeft_toLeftOf="parent"
         app:layout_constraintRight_toLeftOf="@+id/zKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/zKey"
         style="@style/KeyStyle"
         tools:text="/"
@@ -292,7 +425,7 @@
         app:layout_constraintLeft_toRightOf="@+id/nextKey"
         app:layout_constraintRight_toLeftOf="@+id/xKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/xKey"
         style="@style/KeyStyle"
         tools:text="'"
@@ -304,7 +437,7 @@
         app:layout_constraintLeft_toRightOf="@+id/zKey"
         app:layout_constraintRight_toLeftOf="@+id/cKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/cKey"
         style="@style/KeyStyle"
         tools:text='"'
@@ -316,7 +449,7 @@
         app:layout_constraintLeft_toRightOf="@+id/xKey"
         app:layout_constraintRight_toLeftOf="@+id/vKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/vKey"
         style="@style/KeyStyle"
         tools:text="."
@@ -328,7 +461,7 @@
         app:layout_constraintLeft_toRightOf="@+id/cKey"
         app:layout_constraintRight_toLeftOf="@+id/bKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/bKey"
         style="@style/KeyStyle"
         tools:text=","
@@ -340,7 +473,7 @@
         app:layout_constraintLeft_toRightOf="@+id/vKey"
         app:layout_constraintRight_toLeftOf="@+id/nKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/nKey"
         style="@style/KeyStyle"
         tools:text="\?"
@@ -352,7 +485,7 @@
         app:layout_constraintLeft_toRightOf="@+id/bKey"
         app:layout_constraintRight_toLeftOf="@+id/mKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/mKey"
         style="@style/KeyStyle"
         tools:text="!"
@@ -364,8 +497,9 @@
         app:layout_constraintLeft_toRightOf="@+id/nKey"
         app:layout_constraintRight_toLeftOf="@+id/backspaceKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/backspaceKey"
+        app:functionKey="true"
         style="@style/KeyStyle"
         android:text="@string/key_backspace"
         app:layout_constraintHorizontal_chainStyle="spread"
@@ -378,11 +512,12 @@
 
     <!-- Fourth Line -->
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/languageKey"
+        app:functionKey="true"
         style="@style/KeyStyle"
         android:text="@string/key_language"
-        android:textSize="14sp"
+        android:textSize="14dp"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintVertical_chainStyle="spread"
         app:layout_constraintHorizontal_weight="1"
@@ -392,11 +527,12 @@
         app:layout_constraintLeft_toLeftOf="parent"
         app:layout_constraintRight_toLeftOf="@+id/hanjaNumberPunctuationKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/hanjaNumberPunctuationKey"
+        app:functionKey="true"
         style="@style/KeyStyle"
-        android:text="@string/key_hanja_number_punctuation"
-        android:textSize="14sp"
+        android:text="123"
+        android:textSize="14dp"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintHorizontal_weight="1"
         app:layout_constraintTop_toTopOf="@+id/languageKey"
@@ -404,10 +540,11 @@
         app:layout_constraintLeft_toRightOf="@+id/languageKey"
         app:layout_constraintRight_toLeftOf="@+id/spaceKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/spaceKey"
         style="@style/KeyStyle"
-        android:text="@string/key_space"
+        android:text="한국어"
+        android:textSize="12dp"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintHorizontal_weight="2.5"
         app:layout_constraintTop_toTopOf="@+id/languageKey"
@@ -415,11 +552,12 @@
         app:layout_constraintLeft_toRightOf="@+id/hanjaNumberPunctuationKey"
         app:layout_constraintRight_toLeftOf="@+id/arrowKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/arrowKey"
+        app:functionKey="true"
         style="@style/KeyStyle"
         android:text="@string/key_arrow"
-        android:textSize="14sp"
+        android:textSize="14dp"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintHorizontal_weight="1"
         app:layout_constraintTop_toTopOf="@+id/languageKey"
@@ -427,8 +565,9 @@
         app:layout_constraintLeft_toRightOf="@+id/spaceKey"
         app:layout_constraintRight_toLeftOf="@+id/enterKey" />
 
-    <TextView
+    <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/enterKey"
+        app:functionKey="true"
         style="@style/KeyStyle"
         android:text="@string/key_enter"
         app:layout_constraintHorizontal_chainStyle="spread"
@@ -438,4 +577,13 @@
         app:layout_constraintLeft_toRightOf="@+id/arrowKey"
         app:layout_constraintRight_toRightOf="parent" />
 
-</androidx.constraintlayout.widget.ConstraintLayout>
+    <pe.aioo.openmoa.view.EditableKey
+        android:id="@+id/splitSpaceKey"
+        style="@style/KeyStyle"
+        android:text="␣"
+        android:visibility="invisible"
+        app:layout_constraintLeft_toLeftOf="@id/spaceKey"
+        app:layout_constraintRight_toRightOf="@id/spaceKey"
+        app:layout_constraintTop_toTopOf="@id/spaceKey"
+        app:layout_constraintBottom_toBottomOf="@id/spaceKey" />
+</pe.aioo.openmoa.view.KeyLayout>

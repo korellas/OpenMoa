@@ -11,8 +11,8 @@ android {
         applicationId "pe.aioo.openmoa"
         minSdk 34
         targetSdk 36
-        versionCode 15
-        versionName "1.14"
+        versionCode 37
+        versionName "1.36"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -22,7 +22,7 @@
         android:id="@+id/closeButton"
         style="@style/KeyStyle"
         android:text="@string/key_emoji_close"
-        android:textSize="20sp"
+        android:textSize="20dp"
         app:layout_constraintHorizontal_weight="1"
         app:layout_constraintVertical_chainStyle="spread"
         app:layout_constraintVertical_weight="0.7"

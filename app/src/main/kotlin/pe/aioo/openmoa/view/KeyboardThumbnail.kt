@@ -1,5 +1,6 @@
 package pe.aioo.openmoa.view
 
+import pe.aioo.openmoa.config.keyboardHeightPx
 import android.content.Context
 import android.graphics.Canvas
 import android.view.LayoutInflater
@@ -18,14 +19,17 @@ open class KeyboardThumbnail(ctx: Context, layout: Int, profile: String) : View(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        val ratio = if (board.profile == "wide") 216f / 760 else 216f / 360
+        val ratio = context.keyboardHeightPx(board.profile) / (resources.displayMetrics.density * if (board.profile == "wide") 760f else 360f)
         setMeasuredDimension(w, resolveSize(minOf(w * ratio, 132 * resources.displayMetrics.density).roundToInt(), heightMeasureSpec))
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        val naturalWidth = ((if (board.profile == "wide") 760 else 360) * resources.displayMetrics.density).roundToInt()
-        val naturalHeight = (216 * resources.displayMetrics.density).roundToInt()
-        measureBoard(naturalWidth, naturalHeight)
+        measureNaturalBoard()
+    }
+
+    protected open fun measureNaturalBoard() {
+        val width = ((if (board.profile == "wide") 760 else 360) * resources.displayMetrics.density).roundToInt()
+        measureBoard(width, context.keyboardHeightPx(board.profile))
     }
 
     internal fun measureBoard(naturalWidth: Int, naturalHeight: Int) {

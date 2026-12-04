@@ -14,6 +14,8 @@ internal data class SentenceStroke(
     val contactIndex: Int? = null,
     val expectedCoda: String? = null,
     val appliedCoda: String? = null,
+    val promptedDirection: SwipeDirection? = null,
+    val shadowVowel: String? = null, // Empty for a candidate tap, null when no comparison ran.
 ) {
     private val jamo = target?.let { HangulParser.disassemble(it) }
     val intendedVowel = jamo?.get(1)
@@ -25,6 +27,7 @@ internal data class SentenceStroke(
     fun initialDirection(): SwipeDirection? {
         val angle = angles.firstOrNull() ?: return null
         if (!sameKey) return null
+        promptedDirection?.let { return it }
         val basic = when (intendedVowel) {
             "ㅢ" -> "ㅡ"
             else -> intendedVowel
@@ -105,4 +108,4 @@ internal data class SentenceStroke(
     }
 }
 
-internal typealias SentenceReceiver = (String, List<Double>, String?, Float, String?) -> Unit
+internal typealias SentenceStrokeReceiver = (String, List<Double>, String?, Float, String?, String?) -> Unit

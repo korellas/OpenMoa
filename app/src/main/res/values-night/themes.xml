@@ -5,4 +5,5 @@
         <item name="keyBackground">?attr/colorSurfaceVariant</item>
     </style>
 
+    <style name="SettingsPlatform" parent="android:style/Theme.Material.NoActionBar" />
 </resources>

@@ -5,6 +5,6 @@
 
     <solid android:color="?attr/keyBackgroundPressed" />
 
-    <corners android:radius="4dp" />
+    <corners android:radius="8dp" />
 
 </shape>

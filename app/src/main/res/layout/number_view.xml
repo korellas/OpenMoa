@@ -11,6 +11,7 @@
     <TextView
         android:id="@+id/plusKey"
         style="@style/KeyStyle"
+        android:theme="@style/PadFunctionColors"
         android:text="@string/key_plus"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintVertical_chainStyle="spread"
@@ -60,6 +61,7 @@
     <TextView
         android:id="@+id/minusKey"
         style="@style/KeyStyle"
+        android:theme="@style/PadFunctionColors"
         android:text="@string/key_minus"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintVertical_chainStyle="spread"
@@ -74,6 +76,7 @@
     <TextView
         android:id="@+id/asteriskKey"
         style="@style/KeyStyle"
+        android:theme="@style/PadFunctionColors"
         android:text="@string/key_asterisk"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintVertical_chainStyle="spread"
@@ -123,6 +126,7 @@
     <TextView
         android:id="@+id/dotKey"
         style="@style/KeyStyle"
+        android:theme="@style/PadFunctionColors"
         android:text="@string/key_dot"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintVertical_chainStyle="spread"
@@ -137,6 +141,7 @@
     <TextView
         android:id="@+id/slashKey"
         style="@style/KeyStyle"
+        android:theme="@style/PadFunctionColors"
         android:text="@string/key_slash︎"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintVertical_chainStyle="spread"
@@ -186,6 +191,7 @@
     <TextView
         android:id="@+id/backspaceKey"
         style="@style/KeyStyle"
+        android:theme="@style/PadFunctionColors"
         android:text="@string/key_backspace"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintVertical_chainStyle="spread"
@@ -200,8 +206,9 @@
     <TextView
         android:id="@+id/languageKey"
         style="@style/KeyStyle"
+        android:theme="@style/PadFunctionColors"
         android:text="@string/key_language"
-        android:textSize="14sp"
+        android:textSize="14dp"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintVertical_chainStyle="spread"
         app:layout_constraintHorizontal_weight="1"
@@ -214,8 +221,9 @@
     <TextView
         android:id="@+id/hanjaNumberPunctuationKey"
         style="@style/KeyStyle"
+        android:theme="@style/PadFunctionColors"
         android:text="@string/key_hanja_number_punctuation"
-        android:textSize="14sp"
+        android:textSize="14dp"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintHorizontal_weight="1"
         app:layout_constraintTop_toTopOf="@+id/languageKey"
@@ -237,8 +245,9 @@
     <TextView
         android:id="@+id/spaceKey"
         style="@style/KeyStyle"
+        android:theme="@style/PadFunctionColors"
         android:text="@string/key_space"
-        android:textSize="14sp"
+        android:textSize="14dp"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintHorizontal_weight="1"
         app:layout_constraintTop_toTopOf="@+id/languageKey"
@@ -249,6 +258,8 @@
     <TextView
         android:id="@+id/enterKey"
         style="@style/KeyStyle"
+        android:theme="@style/PadEnterColors"
+        android:textColor="@color/pad_enter_text"
         android:text="@string/key_enter"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintHorizontal_weight="1"

@@ -3,6 +3,9 @@
 
     <style name="Theme.OpenMoa.Base" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="keyBackgroundPressed">?attr/colorSurfaceContainer</item>
+        <item name="functionKeyBackground">?attr/colorSurfaceContainerHigh</item>
+        <item name="enterSurface">?attr/keyForegroundLocked</item>
+        <item name="enterInk">?attr/keyboardBackground</item>
         <item name="keyForeground">?attr/colorOnSurface</item>
         <item name="keyForegroundMuted">?attr/colorOnSurfaceVariant</item>
         <item name="keyForegroundLocked">@color/key_foreground_locked</item>
@@ -14,13 +17,27 @@
     </style>
 
     <style name="Theme.OpenMoa.Graphite" parent="Theme.OpenMoa">
-        <item name="functionKeyBackground">#18181c</item>
-        <item name="keyBackground">#39393d</item>
-        <item name="keyBackgroundPressed">#55565e</item>
-        <item name="keyForeground">#faf9ff</item>
-        <item name="keyForegroundMuted">#a5a4aa</item>
-        <item name="keyForegroundLocked">#598dff</item>
-        <item name="keyboardBackground">#000000</item>
+        <item name="functionKeyBackground">#1F2022</item>
+        <item name="keyBackground">#2C2D30</item>
+        <item name="keyBackgroundPressed">#4A4B50</item>
+        <item name="keyForeground">#F2F1EE</item>
+        <item name="keyForegroundMuted">#A0A2A7</item>
+        <item name="keyForegroundLocked">#F5B183</item>
+        <item name="keyboardBackground">#131415</item>
+        <item name="enterSurface">#E8763A</item>
+        <item name="enterInk">#1A0F08</item>
+    </style>
+
+    <style name="Theme.OpenMoa.Paper" parent="Theme.OpenMoa">
+        <item name="keyboardBackground">#E4E2DC</item>
+        <item name="keyBackground">#FFFFFF</item>
+        <item name="functionKeyBackground">#CDCAC2</item>
+        <item name="keyBackgroundPressed">#BDB9B0</item>
+        <item name="keyForeground">#1B1C1E</item>
+        <item name="keyForegroundMuted">#5D6066</item>
+        <item name="keyForegroundLocked">#B54A14</item>
+        <item name="enterSurface">#B54A14</item>
+        <item name="enterInk">#FFFFFF</item>
     </style>
 
     <style name="Theme.OpenMoa.Custom" parent="Theme.OpenMoa">
@@ -31,17 +48,20 @@
         <item name="keyForeground">@color/custom_key_text</item>
         <item name="keyForegroundMuted">@color/custom_hint_text</item>
         <item name="keyForegroundLocked">@color/custom_accent</item>
+        <item name="enterSurface">@color/custom_function_background</item>
+        <item name="enterInk">@color/custom_accent</item>
     </style>
 
-    <style name="Theme.OpenMoa.Settings" parent="android:style/Theme.Material.NoActionBar">
+    <style name="SettingsPlatform" parent="android:style/Theme.Material.Light.NoActionBar" />
+    <style name="Theme.OpenMoa.Settings" parent="SettingsPlatform">
         <item name="android:fontFamily">sans-serif</item>
         <item name="android:buttonStyle">@style/PracticeButton</item>
-        <item name="android:windowBackground">#14171D</item>
-        <item name="android:colorBackground">#14171D</item>
-        <item name="android:colorAccent">#A9C6FF</item>
-        <item name="android:colorButtonNormal">#303743</item>
-        <item name="android:textColorPrimary">#F3F5FA</item>
-        <item name="android:textColorSecondary">#C3CBD9</item>
+        <item name="android:windowBackground">@color/settings_bg</item>
+        <item name="android:colorBackground">@color/settings_bg</item>
+        <item name="android:colorAccent">@color/settings_accent</item>
+        <item name="android:colorButtonNormal">@color/settings_surface</item>
+        <item name="android:textColorPrimary">@color/settings_ink</item>
+        <item name="android:textColorSecondary">@color/settings_secondary</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>

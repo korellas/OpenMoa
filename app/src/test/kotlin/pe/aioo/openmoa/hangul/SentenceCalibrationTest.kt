@@ -6,6 +6,20 @@ import pe.aioo.openmoa.stats.ContactBoundary
 import pe.aioo.openmoa.stats.KeyContact
 
 class SentenceCalibrationTest {
+    @Test fun promptedDiagonalKeepsItsLabelAndStaysOutOfNaturalValidation() {
+        val direction = SwipeDirection.UP_LEFT
+        val mistaken = SentenceStroke('기',"ㄱ","ㅣ",listOf(315.0),37f,promptedDirection=direction)
+        assertEquals(listOf(direction), mistaken.segmentTargets())
+        val model = SentenceCalibration(listOf(mistaken))
+        assertEquals(listOf(315.0), model.anglesFor(direction))
+        assertTrue(model.anglesFor(SwipeDirection.UP_RIGHT).isEmpty())
+        val samples = List(8) { mistaken.copy(angles=listOf(225.0)) } +
+            List(8) { mistaken.copy(target='거',angles=listOf(180.0),promptedDirection=SwipeDirection.LEFT) }
+        val fit = SentenceCalibration(samples).fit(SwipeAngles())
+        assertNotNull(fit)
+        assertEquals(0, fit!!.checked)
+    }
+
     @Test fun lengthFollowsExpectedTextEvenWhenRecognizerMisses() {
         fun sample(tap: Boolean?, distance: Float) = SentenceStroke(null,"ㄱ",null, emptyList(),distance,expectedTap=tap)
         val samples = List(8) { sample(true, 3f) } + List(8) { sample(false, 17f) } + sample(null, 60f)

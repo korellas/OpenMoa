@@ -2,14 +2,10 @@ package pe.aioo.openmoa.view
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.net.Uri
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
+import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.graphics.drawable.GradientDrawable
-import android.content.res.ColorStateList
-import android.graphics.drawable.RippleDrawable
-import pe.aioo.openmoa.config.keyboardPreferences
+import android.net.Uri
 import android.text.TextUtils
 import android.util.LruCache
 import android.view.Gravity
@@ -19,300 +15,302 @@ import android.widget.*
 import com.google.android.material.color.MaterialColors
 import pe.aioo.openmoa.ClipboardHistory
 import pe.aioo.openmoa.R
+import pe.aioo.openmoa.config.keyboardPreferences
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
 class InsertPanel(
     context: Context, private val history: ClipboardHistory, private val images: Boolean,
-    private val imageTypes: List<String>, private val insertImage: (Uri, String) -> Boolean,
-    private val capture: () -> Unit, private val insert: (String) -> Unit,
-    private val pasteCurrent: () -> Unit, close: () -> Unit
-) : LinearLayout(context) {
+    private val insertImage: (Uri, String) -> Boolean, private val pasteImage: (Uri, Boolean) -> Boolean,
+    private val insert: (String) -> Unit, close: () -> Unit
+) : FrameLayout(context) {
     private val worker = Executors.newSingleThreadExecutor()
-    private val cache = LruCache<String, Bitmap>(24)
-    private val body = LinearLayout(context).apply { orientation = VERTICAL }
+    private val cache = LruCache<Uri, Bitmap>(24)
     private val labelColor = MaterialColors.getColor(context, R.attr.keyForeground, -1)
-    private val header = LinearLayout(context)
-    private var request = 0
-    private var deleteConfirm = false
-    private var undoDelete: (() -> Unit)? = null
-    private val headerActions = LinearLayout(context)
-    private var busy = false
-    private fun dp(n: Int) = (n * resources.displayMetrics.density).roundToInt()
-
     private val surfaceColor = MaterialColors.getColor(context, R.attr.keyBackground, 0)
-    private val accent = MaterialColors.getColor(context, R.attr.keyForegroundLocked, labelColor)
-    private fun surface(fill: Int, radius: Int = 12) = GradientDrawable().apply {
-        setColor(fill)
-        cornerRadius = dp(radius).toFloat()
+    private val source = Uri.parse("content://com.example.imgbbshare.keyboard")
+    private var preparing = false
+    private var photoFormat = "태그"
+    private val content = FrameLayout(context)
+    private val closeButton = TextView(context)
+    private fun dp(n: Int) = (n * resources.displayMetrics.density).roundToInt()
+    private fun surface(color: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(10).toFloat()
     }
 
     init {
-        orientation = VERTICAL
         setBackgroundColor(MaterialColors.getColor(context, R.attr.keyboardBackground, 0))
-        setPadding(dp(8), dp(4), dp(8), dp(4))
-        header.gravity = Gravity.CENTER_VERTICAL
-        addView(header)
-        header.addView(TextView(context).apply {
-            text = if (images) "ImgBB" else "클립보드"
-            textSize = 17f
-            setTextColor(labelColor)
-            setPadding(dp(6), 0, 0, 0)
-            isSingleLine = true
-            ellipsize = TextUtils.TruncateAt.END
-        }, LayoutParams(0, -2, 1f))
-        header.addView(headerActions)
-        action(header, "×", close).apply {
-            contentDescription = "닫기"
-            layoutParams = LayoutParams(dp(48), dp(48))
-            textSize = 22f
-            background = surface(android.graphics.Color.TRANSPARENT)
-        }
-        addView(View(context).apply { setBackgroundColor(MaterialColors.getColor(context, R.attr.keyForegroundMuted, labelColor)); alpha = .28f },
-            LayoutParams(-1, dp(1)).apply { bottomMargin = dp(4) })
-        addView(body, LayoutParams(-1, 0, 1f))
-    }
-
-    private fun action(row: LinearLayout, label: String, run: () -> Unit): Button {
-        return Button(context).apply {
-            text = label
-            isAllCaps = false
-            minWidth = 0
-            minimumWidth = 0
-            textSize = 13f
-            setPadding(dp(10), 0, dp(10), 0)
-            setTextColor(labelColor)
-            background = RippleDrawable(ColorStateList.valueOf(0x447e98c0), surface(surfaceColor), null)
-            stateListAnimator = null
-            val wrap = resources.configuration.screenWidthDp >= 600 || row === getChildAt(0)
-            row.addView(this, LayoutParams(if (wrap) -2 else 0, -2, if (wrap) 0f else 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
-            minHeight = dp(48)
-            minimumHeight = dp(48)
-            setOnClickListener { run() }
-        }
-    }
-
-    private fun message(text: String) {
-        body.addView(TextView(context).apply {
-            this.text = text
+        addView(content, LayoutParams(-1, -1))
+        closeButton.apply {
+            text = "×"
+            textSize = 24f
             gravity = Gravity.CENTER
+            contentDescription = "닫기"
+            setTextColor(Color.WHITE)
+            setShadowLayer(dp(2).toFloat(), 0f, 1f, Color.BLACK)
+            background = android.graphics.drawable.InsetDrawable(surface(0x80000000.toInt()), dp(6))
+            isFocusable = true
+            setOnClickListener { close() }
+        }
+        addView(closeButton, LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.END))
+    }
+
+    private fun photoControls() = LinearLayout(context).apply {
+        gravity = Gravity.CENTER
+        background = surface(surfaceColor)
+        for (format in listOf("사진", "링크", "태그")) addView(TextView(context).apply {
+            text = format
+            textSize = 13f
             setTextColor(labelColor)
-        }, LayoutParams(-1, 0, 1f))
+            gravity = Gravity.CENTER
+            isSelected = format == photoFormat
+            typeface = if (isSelected) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+            stateDescription = if (isSelected) "선택됨" else null
+            setOnClickListener {
+                photoFormat = format
+                for (i in 0 until childCount) {
+                    val label = getChildAt(i) as TextView
+                    label.isSelected = label.text == format
+                    label.typeface = if (label.isSelected) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+                    label.stateDescription = if (label.isSelected) "선택됨" else null
+                }
+            }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        refresh()
+        if (images) loadPhotos() else refreshClips()
     }
 
     override fun onDetachedFromWindow() {
-        request++
         worker.shutdownNow()
         cache.evictAll()
         super.onDetachedFromWindow()
     }
 
-    fun refreshClips() {
-        if (!images && isAttachedToWindow) refresh()
+    private fun message(label: String) {
+        content.removeAllViews()
+        content.addView(TextView(context).apply {
+            text = label
+            gravity = Gravity.CENTER
+            setTextColor(labelColor)
+        }, LayoutParams(-1, -1))
     }
 
-    private fun refresh() {
-        headerActions.removeAllViews()
-        request++
-        body.removeAllViews()
-        if (images) loadPhotos(request) else showClips()
-    }
+    private data class Tile(val label: String, val thumb: Uri?, val tap: (View) -> Unit,
+                            val hold: ((View) -> Unit)? = null, val pinned: Boolean = false)
 
-    private fun showClips() {
-        val tools = LinearLayout(context)
-        body.addView(tools)
-        action(tools, "현재 항목 붙여넣기", pasteCurrent)
-        action(tools, if (history.enabled) "기록 켜짐" else "기록 꺼짐") {
-            history.enabled = !history.enabled
-            if (history.enabled) capture()
-            refresh()
+    private fun tiles(items: List<Tile>) {
+        content.removeAllViews()
+        val grid = GridView(context).apply {
+            numColumns = GridView.AUTO_FIT
+            columnWidth = dp(if (images) 112 else 135)
+            stretchMode = GridView.STRETCH_COLUMN_WIDTH
+            horizontalSpacing = dp(4)
+            verticalSpacing = dp(4)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setOnItemClickListener { _, view, i, _ -> items[i].tap(view) }
+            if (items.any { it.hold != null }) setOnItemLongClickListener { _, view, i, _ ->
+                items[i].hold?.invoke(view) != null
+            }
         }
-        val items = history.list()
-        undoDelete?.let { restore ->
-            action(tools, "삭제 취소") { restore(); undoDelete = null; refresh() }
-        }
-        if (items.isEmpty()) {
-            message(if (history.enabled) "복사한 텍스트가 여기에 표시됩니다." else "기록을 켜면 최근 복사한 텍스트를 모아 봅니다.")
-            return
-        }
-        action(tools, if (deleteConfirm) "삭제 확인" else "기록 비우기") {
-            if (deleteConfirm) { history.clear(); undoDelete = null }
-            deleteConfirm = !deleteConfirm
-            refresh()
-        }
-        val list = ListView(context).apply {
-            divider = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
-            dividerHeight = dp(4)
-        }
-        body.addView(list)
-        list.adapter = object : BaseAdapter() {
+        grid.adapter = object : BaseAdapter() {
             override fun getCount() = items.size
-            override fun getItem(position: Int) = items[position]
-            override fun getItemId(position: Int) = position.toLong()
-            override fun getView(position: Int, recycled: View?, parent: ViewGroup): View {
-                val value = items[position]
-                val row = LinearLayout(context)
-                row.background = surface(surfaceColor)
-                row.gravity = Gravity.CENTER_VERTICAL
-                row.addView(TextView(context).apply {
-                    text = value; setTextColor(labelColor); maxLines = 2
+            override fun getItem(i: Int) = items[i]
+            override fun getItemId(i: Int) = i.toLong()
+            override fun getViewTypeCount() = 2
+            override fun getItemViewType(i: Int) = if (items[i].thumb == null) 0 else 1
+            override fun getView(i: Int, recycled: View?, parent: ViewGroup): View {
+                val tile = items[i]
+                val v = if (tile.thumb == null) (recycled as? TextView ?: TextView(context)).apply {
+                    text = tile.label
+                    textSize = 15f
+                    setTextColor(labelColor)
+                    maxLines = 3
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(10), 0, dp(8), 0)
                     ellipsize = TextUtils.TruncateAt.END
-                    minHeight = dp(48); gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(12), 0, dp(6), 0)
-                    setOnClickListener { insert(value) }
-                }, LayoutParams(0, -2, 1f))
-                row.addView(Button(context).apply {
-                    background = surface(android.graphics.Color.TRANSPARENT); setTextColor(labelColor)
-                    text = "×"; contentDescription = "이 항목 삭제"
-                    minWidth = 0; minimumWidth = 0; setPadding(0, 0, 0, 0)
-                    setOnClickListener { undoDelete = history.remove(value); deleteConfirm = false; refresh() }
-                }, LayoutParams(dp(48), dp(48)))
-                return row
+                } else (recycled as? ImageView ?: ImageView(context)).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    contentDescription = tile.label
+                    foregroundGravity = Gravity.TOP or Gravity.START
+                    foreground = if (tile.pinned) context.getDrawable(android.R.drawable.btn_star_big_on) else null
+                    thumbnail(this, tile.thumb)
+                }
+                v.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                v.background = surface(surfaceColor)
+                v.clipToOutline = true
+                v.layoutParams = AbsListView.LayoutParams(-1, dp(if (images) 92 else 72))
+                return v
+            }
+        }
+        content.addView(grid, LayoutParams(-1, -1).apply { if (images) topMargin = dp(48) })
+        if (images) content.addView(photoControls(), LayoutParams(-2, dp(48), Gravity.TOP or Gravity.START))
+    }
+
+    private fun thumbnail(view: ImageView, uri: Uri) {
+        view.tag = uri
+        val cached = cache.get(uri)
+        view.setImageBitmap(cached)
+        if (cached != null) return
+        worker.execute {
+            val bitmap = runCatching {
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+                    val side = maxOf(info.size.width, info.size.height)
+                    decoder.setTargetSampleSize(maxOf(1, side / dp(160)))
+                }
+            }.getOrNull()
+            if (bitmap != null) post {
+                if (isAttachedToWindow) {
+                    cache.put(uri, bitmap)
+                    if (view.tag == uri) view.setImageBitmap(bitmap)
+                }
             }
         }
     }
 
-    private data class Photo(val id: String, val url: String, val original: Boolean)
-    private val source = Uri.parse("content://com.example.imgbbshare.keyboard")
+    fun refreshClips() {
+        if (images || !isAttachedToWindow) return
+        val live = history.current()
+        val saved = history.list()
+        val current = saved.firstOrNull { live != null && (it.time == live.time || (live.image != null && it.image == live.image)) } ?: live
+        val clips = listOfNotNull(current) + saved.filter {
+            current == null || (it.time != current.time && (current.text == null || it.text != current.text))
+        }
+        if (clips.isEmpty()) return message("복사한 항목이 없습니다")
+        tiles(clips.mapIndexed { i, clip ->
+            val label = clip.text ?: "복사한 사진 ${i + 1}"
+            Tile(if (clip.pinned) "📌 $label" else label, clip.image, pinned = clip.pinned, tap = { view ->
+                if (clip.image != null && clip.mime != null) deliver(view, clip.image, clip.mime, live?.image?.takeIf { clip === current })
+                else clip.text?.let(insert)
+            }, hold = if (clip !in saved) null else { view ->
+                choices(view, listOf((if (clip.pinned) "고정 해제" else "고정") to {
+                    history.setPinned(clip.time, !clip.pinned) { changed ->
+                        if (isAttachedToWindow) {
+                            if (!changed) toast("클립보드 고정을 변경할 수 없습니다")
+                            refreshClips()
+                        }
+                    }
+                }))
+            })
+        })
+    }
 
-    private fun loadPhotos(version: Int) {
+    private fun deliver(anchor: View, uri: Uri, mime: String, liveUri: Uri?) {
+        if (insertImage(uri, mime)) return
+        if (liveUri != null && history.current()?.image == liveUri) {
+            if (!pasteImage(liveUri, false)) toast("이 입력란이 사진 붙여넣기를 받지 않았습니다")
+            return
+        }
+        choices(anchor, listOf("사진 복사 후 붙여넣기" to {
+            if (!pasteImage(uri, true)) toast("입력 앱에서 사진 붙여넣기를 완료하지 못했습니다")
+        }))
+    }
+
+    // A focusable popup window can end the editor's IME session. Keep the choices inside the IME.
+    private fun choices(anchor: View, actions: List<Pair<String, () -> Unit>>) {
+        val overlay = FrameLayout(context).apply {
+            setBackgroundColor(0x66000000)
+            setOnClickListener { this@InsertPanel.removeView(this) }
+        }
+        val menu = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = surface(surfaceColor)
+            elevation = dp(6).toFloat()
+        }
+        for (pair in actions.chunked(2)) {
+            val row = LinearLayout(context)
+            for ((title, run) in pair) row.addView(TextView(context).apply {
+                text = title
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setTextColor(labelColor)
+                isFocusable = true
+                setOnClickListener { removeView(overlay); run() }
+            }, LinearLayout.LayoutParams(0, dp(48), 1f))
+            menu.addView(row)
+        }
+        val menuWidth = minOf(width-dp(8), dp(if (actions.size > 1) 260 else 180))
+        val h = dp(48)*menu.childCount
+        val location = IntArray(2)
+        getLocationOnScreen(location)
+        val point = IntArray(2)
+        anchor.getLocationOnScreen(point)
+        val x = (point[0]-location[0]+anchor.width/2-menuWidth/2).coerceIn(0,maxOf(0,width-menuWidth))
+        val y = (point[1]-location[1]+(anchor.height-h)/2).coerceIn(0,maxOf(0,height-h))
+        overlay.addView(menu,LayoutParams(menuWidth,h).apply { leftMargin=x; topMargin=y })
+        addView(overlay, LayoutParams(-1,-1))
+    }
+
+    private data class Photo(val id: String, val url: String, val original: Boolean)
+
+    private fun loadPhotos() {
         message("사진 불러오는 중…")
         worker.execute {
             val photos = runCatching {
                 check(context.packageManager.resolveContentProvider(source.authority!!, 0)?.packageName == "com.example.imgbbshare")
                 requireNotNull(context.contentResolver.query(Uri.withAppendedPath(source, "images"), null, null, null, null)).use { c ->
-                    val result = mutableListOf<Photo>()
                     val id = c.getColumnIndexOrThrow("id")
                     val original = c.getColumnIndex("original")
                     val url = c.getColumnIndexOrThrow("url")
-                    while (c.moveToNext()) {
-                        val link = c.getString(url)
-                        val uri = Uri.parse(link)
-                        if (uri.scheme == "https" && uri.encodedAuthority == "i.ibb.co")
-                            result.add(Photo(c.getString(id), link, original >= 0 && c.getInt(original) == 1))
+                    buildList {
+                        while (c.moveToNext()) {
+                            val link = c.getString(url)
+                            val uri = Uri.parse(link)
+                            if (uri.scheme == "https" && uri.encodedAuthority == "i.ibb.co")
+                                add(Photo(c.getString(id), link, original >= 0 && c.getInt(original) == 1))
+                        }
                     }
-                    result
                 }
             }.getOrNull()
             post {
-                if (!isAttachedToWindow || version != request) return@post
-                body.removeAllViews()
-                when {
-                    photos == null -> message("ImgBB Share 1.5 이상을 설치하거나 업데이트하세요.")
-                    photos.isEmpty() -> message("ImgBB Share에 저장된 사진이 없습니다.")
-                    else -> showPhotos(photos)
+                if (isAttachedToWindow) {
+                    if (photos == null) message("ImgBB Share 사진을 불러올 수 없습니다") else showPhotos(photos)
                 }
             }
         }
     }
 
-    private enum class Format(val label: String) { TAG("HTML 태그"), PHOTO("사진"), URL("URL") }
+    private fun tag(photo: Photo) = insert("<img src=\"" + TextUtils.htmlEncode(photo.url) + "\">")
 
     private fun showPhotos(photos: List<Photo>) {
         val prefs = context.keyboardPreferences
-        val oldFormat = if (prefs.getBoolean("imgbbHtml", true)) Format.TAG else Format.URL
-        val preferred = Format.entries.firstOrNull { it.name == prefs.getString("imgbbFormat", oldFormat.name) } ?: Format.TAG
-        val supportsPhotos = photos.any { it.original } && imageTypes.any { it == "*/*" || it.startsWith("image/") }
-        var format = if (preferred == Format.PHOTO && !supportsPhotos) Format.TAG else preferred
-        var selected = -1
-        lateinit var submit: Button
-        lateinit var picker: Button
-        fun update() {
-            submit.isEnabled = selected >= 0 && !busy
-            submit.alpha = if (submit.isEnabled) 1f else .5f
-            submit.text = if (busy) "준비 중…" else "삽입"
-            picker.text = "${format.label} ▾"
-            picker.isEnabled = !busy
-        }
-        picker = action(headerActions, "") {
-            PopupMenu(context, picker).apply {
-                Format.entries.forEach { f ->
-                    val title = when {
-                        f != Format.PHOTO || supportsPhotos -> f.label
-                        photos.none { it.original } -> "사진 · ImgBB Share 업데이트 필요"
-                        else -> "사진 · 입력 앱에서 미지원"
-                    }
-                    menu.add(title).apply {
-                        isEnabled = f != Format.PHOTO || supportsPhotos
-                        setOnMenuItemClickListener {
-                            format = f
-                            prefs.edit().putString("imgbbFormat", f.name).apply()
-                            update()
-                            true
-                        }
-                    }
+        val hidden = prefs.getStringSet("imgbbHidden", emptySet()).orEmpty()
+        val visible = photos.filterNot { it.id in hidden }
+        if (visible.isEmpty()) return message("표시할 사진이 없습니다")
+        tiles(visible.mapIndexed { i, photo ->
+            val uri = source.buildUpon().appendPath("thumbnails").appendPath(photo.id).build()
+            Tile("ImgBB 사진 ${i + 1}", uri, tap = {
+                if (!preparing) when (photoFormat) {
+                    "사진" -> if (photo.original) preparePhoto(photo) else pasteLink(photo)
+                    "링크" -> insert(photo.url)
+                    else -> tag(photo)
                 }
-            }.show()
-        }.apply { layoutParams = LayoutParams(-2, dp(48)) }
-        submit = action(headerActions, "삽입") {
-            val photo = photos.getOrNull(selected) ?: return@action
-            when (format) {
-                Format.TAG -> insert("<img src=\"" + TextUtils.htmlEncode(photo.url) + "\">")
-                Format.URL -> insert(photo.url)
-                Format.PHOTO -> {
-                    busy = true
-                    update()
-                    preparePhoto(photo) { busy = false; update() }
-                }
-            }
-        }.apply { layoutParams = LayoutParams(-2, dp(48)) }
-        update()
-        val strip = RecyclerView(context).apply {
-            layoutManager = LinearLayoutManager(context, RecyclerView.HORIZONTAL, false)
-            isHorizontalScrollBarEnabled = true
-        }
-        body.addView(strip, -1, -1)
-        strip.adapter = object : RecyclerView.Adapter<PhotoHolder>() {
-            override fun getItemCount() = photos.size
-            override fun onCreateViewHolder(parent: ViewGroup, type: Int) = PhotoHolder(ImageView(context).apply {
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                val width = minOf((parent.width * .72f).roundToInt(), (parent.height * 1.45f).roundToInt())
-                layoutParams = RecyclerView.LayoutParams(width.coerceAtLeast(dp(80)), -1).apply { marginEnd = dp(6) }
-                clipToOutline = true
-                isFocusable = true
+            }, hold = { anchor ->
+                if (!preparing) choices(anchor, listOf(
+                    "이미지 삽입" to {
+                        if (photo.original) preparePhoto(photo) else pasteLink(photo)
+                    },
+                    "태그 삽입" to { tag(photo) },
+                    "이미지 주소 삽입" to { insert(photo.url) },
+                    "키보드 목록에서 삭제" to {
+                        prefs.edit().putStringSet("imgbbHidden", hidden + photo.id).apply()
+                        showPhotos(photos)
+                    }
+                ))
             })
-            override fun onBindViewHolder(holder: PhotoHolder, position: Int) {
-                val photo = photos[position]
-                val view = holder.picture
-                view.isSelected = position == selected
-                view.background = surface(surfaceColor)
-                view.foreground = if (view.isSelected) surface(android.graphics.Color.TRANSPARENT).apply { setStroke(dp(3), accent) } else null
-                view.contentDescription = "사진 ${position + 1}" + if (view.isSelected) " 선택됨" else ""
-                view.setOnClickListener {
-                    if (!busy && selected != position) {
-                        val old = selected
-                        selected = position
-                        if (old >= 0) notifyItemChanged(old)
-                        notifyItemChanged(position)
-                        update()
-                    }
-                }
-                view.tag = photo.id
-                val cached = cache.get(photo.id)
-                view.setImageBitmap(cached)
-                if (cached == null && !worker.isShutdown) worker.execute {
-                    val uri = source.buildUpon().appendPath("thumbnails").appendPath(photo.id).build()
-                    val bmp = runCatching { context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } }.getOrNull()
-                    if (bmp != null) post {
-                        if (isAttachedToWindow) {
-                            cache.put(photo.id, bmp)
-                            if (view.tag == photo.id) view.setImageBitmap(bmp)
-                        }
-                    }
-                }
-            }
-        }
+        })
     }
 
-    private class PhotoHolder(val picture: ImageView) : RecyclerView.ViewHolder(picture)
+    private fun pasteLink(photo: Photo) {
+        toast("사진을 넣을 수 없어 링크를 삽입합니다")
+        insert(photo.url)
+    }
 
-    private fun preparePhoto(photo: Photo, finish: () -> Unit) {
-        val version = request
+    private fun preparePhoto(photo: Photo) {
+        preparing = true
         worker.execute {
             val result = runCatching {
                 val data = requireNotNull(context.contentResolver.call(source, "preparePhoto", photo.id, null))
@@ -323,18 +321,20 @@ class InsertPanel(
                 uri to mime
             }.getOrNull()
             post {
-                if (!isAttachedToWindow || version != request) return@post
-                finish()
-                val error = when {
-                    result == null -> "원본을 불러오지 못했습니다. 연결 상태를 확인하거나 태그를 선택하세요."
-                    imageTypes.none { android.content.ClipDescription.compareMimeTypes(result.second, it) } ->
-                        "이 입력 앱은 선택한 사진 형식을 지원하지 않습니다."
-                    !runCatching { insertImage(result.first, result.second) }.getOrDefault(false) ->
-                        "입력 앱이 사진을 받지 않았습니다. 태그로 삽입할 수 있습니다."
-                    else -> return@post
+                preparing = false
+                if (isAttachedToWindow) {
+                    if (result == null) pasteLink(photo)
+                    else if (!insertImage(result.first, result.second)) {
+                        if (history.current()?.image == result.first && pasteImage(result.first, false)) return@post
+                        choices(closeButton, listOf(
+                            "사진 복사 후 붙여넣기" to { if (!pasteImage(result.first, true)) pasteLink(photo) },
+                            "링크 삽입" to { insert(photo.url) }
+                        ))
+                    }
                 }
-                Toast.makeText(context, error, Toast.LENGTH_LONG).show()
             }
         }
     }
+
+    private fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 }

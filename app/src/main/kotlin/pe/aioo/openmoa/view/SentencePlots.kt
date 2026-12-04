@@ -10,32 +10,71 @@ import android.view.MotionEvent
 import android.view.View
 import pe.aioo.openmoa.R
 import pe.aioo.openmoa.config.AnglePreset
+import pe.aioo.openmoa.config.keyboardProfile
+import pe.aioo.openmoa.config.originalBoardProportions
+import pe.aioo.openmoa.config.keyboardHeightPx
 import pe.aioo.openmoa.config.keyboardContext
+import pe.aioo.openmoa.stats.InputStatistics
 import pe.aioo.openmoa.stats.TouchDensity
 import pe.aioo.openmoa.stats.KeyContact
 import kotlin.math.roundToInt
 
-internal class ContactBoard(context: Context, profile: String, hand: AnglePreset, val contacts: List<KeyContact>) :
+internal class ContactBoard(context: Context, profile: String, hand: AnglePreset, rawContacts: List<KeyContact>) :
     KeyboardThumbnail(keyboardContext(context), R.layout.open_moa_view, profile) {
     private val pen = Paint(Paint.ANTI_ALIAS_FLAG)
     private val density = resources.displayMetrics.density
+    val contacts: List<KeyContact>
     init {
+        board.canPreviewDensity = true
         board.measurementHand = { hand }
         board.acceptsSimpleCoda = { true }
-        measureBoard(((if (profile == "wide") 760 else 360) * density).roundToInt(), (216 * density).roundToInt())
+        measureNaturalBoard()
+        contacts = rawContacts.map(board.calibrationLayout::normalize)
         contentDescription = "전체 자판 터치 시작점, 목표 키 밖 ${contacts.count { it.intended != null && it.intended != it.key }}회"
     }
+
+    override fun measureNaturalBoard() {
+        if (board.profile != context.keyboardProfile) return super.measureNaturalBoard()
+        val legacy = context.originalBoardProportions
+        val side = resources.getDimensionPixelSize(if (legacy) R.dimen.keyboard_legacy_padding else R.dimen.keyboard_frame_side)
+        val vertical = if (legacy) 0 else resources.getDimensionPixelSize(R.dimen.keyboard_frame_top) +
+            resources.getDimensionPixelSize(R.dimen.keyboard_frame_bottom)
+        measureBoard((resources.displayMetrics.widthPixels - 2 * side).coerceAtLeast(1),
+            (context.keyboardHeightPx(board.profile) - vertical).coerceAtLeast(1))
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val width = resolveSize(board.width, widthMeasureSpec)
+        val height = (width * (board.height.toFloat() / board.width)).roundToInt()
+        setMeasuredDimension(width, resolveSize(height, heightMeasureSpec))
+    }
+
     var heatmap = true
         set(value) { field = value; invalidate() }
     var onProbe: ((String?, String?) -> Unit)? = null
     var codaMode = false
         set(value) { field = value; invalidate() }
     private val boundaryInk = Paint()
-    private val tapBoundaries by lazy { boundaryMap(false) }
-    private val codaMap by lazy { boundaryMap(true) }
+    private var tapBoundaries: Bitmap? = null
+    private var codaBoundaries: Bitmap? = null
+    fun preview(map: pe.aioo.openmoa.stats.DensityMap?, ordinaryModel: Boolean = false) {
+        board.previewOrdinary = ordinaryModel
+        board.previewDensity = map
+        tapBoundaries = null
+        codaBoundaries = null
+        if (selected != null) performClick() else invalidate()
+    }
     private var touchX = 0f
     private var touchY = 0f
     private var selected: android.graphics.PointF? = null
+    var selectedKey: String? = null
+        private set
+
+    fun clearSelection() {
+        selectedKey = null
+        selected = null
+        invalidate()
+    }
 
     private fun boundaryMap(coda: Boolean): Bitmap {
         val cols = (board.width / density).roundToInt().coerceAtLeast(1)
@@ -50,7 +89,7 @@ internal class ContactBoard(context: Context, profile: String, hand: AnglePreset
                 kotlin.math.ceil(v.toDouble() * size / total - .5).toInt().coerceIn(0, size)
             val xs = edge(key.left, board.width, cols) until edge(key.right, board.width, cols)
             val ys = edge(key.top, board.height, rows) until edge(key.bottom, board.height, rows)
-            val corrected = key.defaultLabel in donors
+            val corrected = board.usingDensity || key.defaultLabel in donors
             for (j in ys) for (i in xs) {
                 val n = j * cols + i
                 owners[n] = key.id
@@ -86,6 +125,8 @@ internal class ContactBoard(context: Context, profile: String, hand: AnglePreset
         val x = (touchX - (width - board.width * scale) / 2) / scale
         val y = (touchY - (height - board.height * scale) / 2) / scale
         val down = board.resolvedKey(x, y)?.defaultLabel
+        selectedKey = board.keys.firstOrNull { it.visibility == View.VISIBLE &&
+            x >= it.left && x < it.right && y >= it.top && y < it.bottom }?.defaultLabel
         selected = down?.let { android.graphics.PointF(x, y) }
         invalidate()
         onProbe?.invoke(down, down?.let { board.codaCandidate(it, x, y) } ?: down)
@@ -108,28 +149,67 @@ internal class ContactBoard(context: Context, profile: String, hand: AnglePreset
         }
     }
     val plottedCount get() = points.size
-    private val texture by lazy {
+    private val pointsByKey by lazy {
+        val labels = board.keys.associate { it.contentDescription?.toString() to it.defaultLabel }
+        points.groupBy { (contact, _, _) ->
+            val key = contact.intended ?: contact.physical?.key ?: contact.key
+            labels[key] ?: key
+        }
+    }
+    fun selectedContacts() = pointsByKey[selectedKey].orEmpty().map { it.first }
+
+    var ordinary = false
+        set(value) { field = value; detail = null; invalidate() }
+    private val ordinaryBins by lazy {
+        val statistics = InputStatistics(context)
+        board.keys.filter { it.visibility == View.VISIBLE }.associateWith { statistics.touchBins(board.touchMapScope, it.defaultLabel) }
+    }
+    fun ordinaryCount(key: String? = null) = ordinaryBins.entries.sumOf { (view, bins) ->
+        if (key == null || view.defaultLabel == key) bins.sum() else 0L
+    }
+
+    private fun texture(key: String?, ordinaryInput: Boolean): Bitmap {
         val rows = 108
-        val grid = TouchDensity((rows * board.width.toFloat() / board.height).roundToInt(), rows)
-        for ((_, x, y) in points) grid.add(x / board.width, y / board.height)
+        val cols = (rows * board.width.toFloat() / board.height).roundToInt()
         val keyHeight = board.keys.filter { it.visibility == View.VISIBLE }.map { it.height }.sorted().toList()
         val sigma = (rows * .15 * keyHeight[keyHeight.size / 2] / board.height).coerceAtLeast(1.0)
-        val field = grid.smooth(sigma)
-        val peak = field.max().coerceAtLeast(Float.MIN_VALUE)
+        val field = FloatArray(rows * cols)
+        if (ordinaryInput) for ((view, bins) in ordinaryBins) {
+            if ((key != null && view.defaultLabel != key) || bins.none { it > 0 }) continue
+            val grid = TouchDensity(cols, rows)
+            val n = InputStatistics.TOUCH_GRID
+            for ((i, count) in bins.withIndex()) if (count > 0) {
+                val x = view.left + (i % n + .5f) * view.width / n
+                val y = view.top + (i / n + .5f) * view.height / n
+                grid.add(x / board.width, y / board.height, count.toFloat())
+            }
+            grid.overlayNormalized(sigma, field)
+        } else for ((group, samples) in pointsByKey) {
+            if (key != null && group != key) continue
+            val grid = TouchDensity(cols, rows)
+            for ((_, x, y) in samples) grid.add(x / board.width, y / board.height)
+            grid.overlayNormalized(sigma, field)
+        }
         val pixels = IntArray(field.size) { i ->
-            val level = field[i] / peak
+            val level = field[i]
             Color.argb((206 * level).roundToInt(), (54 + 201 * level).roundToInt(),
                 (194 + 42 * level).roundToInt(), (203 - 106 * level).roundToInt())
         }
-        Bitmap.createBitmap(pixels, grid.width, grid.height, Bitmap.Config.ARGB_8888)
+        return Bitmap.createBitmap(pixels, cols, rows, Bitmap.Config.ARGB_8888)
     }
+    private val overview by lazy { texture(null, false) }
+    private val ordinaryOverview by lazy { texture(null, true) }
+    private var detail: Pair<String, Bitmap>? = null
 
     override fun overlay(canvas: Canvas) {
-        if (heatmap && points.isNotEmpty()) {
-            canvas.drawBitmap(texture, null, RectF(0f, 0f, board.width.toFloat(), board.height.toFloat()), texturePaint)
+        if (ordinary || (heatmap && points.isNotEmpty())) {
+            val bitmap = selectedKey?.let { key ->
+                detail?.takeIf { it.first == key }?.second ?: texture(key, ordinary).also { detail = key to it }
+            } ?: if (ordinary) ordinaryOverview else overview
+            canvas.drawBitmap(bitmap, null, RectF(0f, 0f, board.width.toFloat(), board.height.toFloat()), texturePaint)
         }
         pen.strokeWidth = density * 1.4f
-        for ((c, x, y) in points) {
+        if (!ordinary) for ((c, x, y) in selectedKey?.let { pointsByKey[it].orEmpty() } ?: points) {
             val r = density * 2.1f
             if (c.intended != null && c.intended != c.key) {
                 pen.color = 0xffff986f.toInt()
@@ -140,8 +220,11 @@ internal class ContactBoard(context: Context, profile: String, hand: AnglePreset
                 canvas.drawCircle(x,y,r,pen)
             }
         }
-        if (onProbe != null) canvas.drawBitmap(if (codaMode) codaMap else tapBoundaries,
-            null, RectF(0f, 0f, board.width.toFloat(), board.height.toFloat()), boundaryInk)
+        if (onProbe != null) {
+            val layer = if (codaMode) codaBoundaries ?: boundaryMap(true).also { codaBoundaries = it }
+                else tapBoundaries ?: boundaryMap(false).also { tapBoundaries = it }
+            canvas.drawBitmap(layer,null,RectF(0f,0f,board.width.toFloat(),board.height.toFloat()),boundaryInk)
+        }
         selected?.let {
             pen.style = Paint.Style.STROKE
             pen.color = Color.WHITE

@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <queries><provider android:authorities="com.example.imgbbshare.keyboard" /></queries>
+    <uses-permission android:name="com.samsung.android.scs.ai.text.permission.TEXT_PROVIDER" />
+    <queries>
+        <provider android:authorities="com.example.imgbbshare.keyboard" />
+        <provider android:authorities="com.samsung.android.scs.ai.text" />
+    </queries>
 
     <application
         android:allowBackup="true"
@@ -13,6 +17,10 @@
         android:theme="@style/Theme.OpenMoa"
         android:enableOnBackInvokedCallback="true">
 
+        <provider android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.clips" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/clip_paths" />
+        </provider>
         <activity android:name=".PracticeActivity" android:exported="false"
             android:windowSoftInputMode="adjustResize" android:theme="@style/Theme.OpenMoa.Settings" />
         <activity android:name=".MoaSettingsActivity" android:exported="false"

@@ -18,6 +18,10 @@ internal class MoeumGestureProcessor(
     val vowel get() = state?.vowel
     var steps = 0
         private set
+    var lastAcceptedAngle = 0.0
+        private set
+    var lastAcceptedDistance = 0f
+        private set
     var longest = 0f
         private set
 
@@ -51,6 +55,8 @@ internal class MoeumGestureProcessor(
         val current = state
         val next = if (current == null || current.restart and bit != 0) firstVowels[sector]
             else current.next.firstOrNull { (mask, _) -> mask and bit != 0 }?.second ?: return null
+        lastAcceptedAngle = angle
+        lastAcceptedDistance = distance.toFloat()
         state = next
         lastSector = sector
         steps++

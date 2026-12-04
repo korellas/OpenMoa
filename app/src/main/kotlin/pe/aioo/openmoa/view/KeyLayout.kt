@@ -12,12 +12,14 @@ import kotlin.math.roundToInt
 
 class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(context, attrs) {
     var practiceStroke: (String, Double?, String?, Float) -> Boolean = { _, _, _, _ -> false }
-    internal var sentenceReceiver: () -> pe.aioo.openmoa.hangul.SentenceReceiver? = { null }
+    internal var sentenceReceiver: () -> pe.aioo.openmoa.hangul.SentenceStrokeReceiver? = { null }
     internal var onSentenceDown: ((KeyLayout, Float, Float) -> Unit)? = null
 
+    internal var targetTap: ((KeyLayout, Float, Float) -> Boolean)? = null
     internal var ordinaryEdge: ((String, ContactBoundary) -> Unit)? = null
-    internal var layoutId = ""
+    internal var calibrationLayout = CalibrationLayout("", "")
         private set
+    internal val layoutId get() = calibrationLayout.id
     internal var adaptive = AdaptiveTouch(emptyMap())
         private set
     internal var layers = AdaptiveTouch.Layers(emptyList(), emptyList())
@@ -28,16 +30,68 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
     internal var codaBoundaries = emptyList<ContactBoundary>()
         private set
 
+    internal var densityCells: Map<String, KeyCell> = emptyMap()
+        private set
+    internal var densityMap: DensityMap? = null
+        private set
+    internal val densityPref get() = "densityMap.v1.$adaptiveScope"
+    private var encodedDensity: String? = null
+    internal var canPreviewDensity = false
+    internal var previewDensity: DensityMap? = null
+    internal val ordinaryPref get() = "ordinaryMap.v1.$touchMapScope"
+    internal var ordinaryMap: DensityMap? = null
+        private set
+    private var ordinaryEncoding: String? = null
+    internal var previewOrdinary = false
+    private val visibleCoordinates get() = if (previewDensity != null) previewOrdinary else ordinaryMap != null
+    internal val activeDensity get() = previewDensity ?: ordinaryMap ?: densityMap
+    internal val usingDensity get() = activeDensity != null
+    private var densityKeys: Map<String, EditableKey> = emptyMap()
+    private var physicalIndex: HitIndex? = null
+
+    /** Pixel-to-band arrays preserve exact half-open key rectangles, including gaps. */
+    private class HitIndex(keys: List<EditableKey>, width: Int, height: Int) {
+        private fun bands(length: Int, ends: List<Int>): IntArray {
+            val cuts = ends.map { it.coerceIn(0,length) }.distinct().sorted()
+            val bands = IntArray(length)
+            var start = 0
+            for ((i, end) in cuts.withIndex()) {
+                bands.fill(i,start,end)
+                start = end
+            }
+            bands.fill(cuts.size,start,length)
+            return bands
+        }
+        private val xs = bands(width, keys.flatMap { listOf(it.left,it.right) })
+        private val ys = bands(height, keys.flatMap { listOf(it.top,it.bottom) })
+        private val stride = xs.last()+1
+        private val slots = arrayOfNulls<EditableKey>(stride*(ys.last()+1))
+        init {
+            for (key in keys.asReversed()) {
+                val l = key.left.coerceAtLeast(0)
+                val t = key.top.coerceAtLeast(0)
+                val r = key.right.coerceAtMost(width)
+                val b = key.bottom.coerceAtMost(height)
+                if (l >= r || t >= b) continue
+                for (row in ys[t]..ys[b-1]) slots.fill(key,row*stride+xs[l], row*stride+xs[r-1]+1)
+            }
+        }
+        fun at(x: Float,y: Float): EditableKey? {
+            if (!(x >= 0 && y >= 0 && x < xs.size && y < ys.size)) return null
+            return slots[ys[y.toInt()]*stride+xs[x.toInt()]]
+        }
+    }
+
     internal fun codaCandidate(key: String, x: Float, y: Float): String? {
         if (codaBoundaries.isEmpty() || !acceptsSimpleCoda()) return null
         val point = physical(x, y, "") ?: return null
         if (point.key != key) return null
-        return codaBoundaries.asSequence().filter {
-            it.donor == key && adaptive.depth(it, point.x, point.y) < it.percent / 100f
-        }.minByOrNull { adaptive.depth(it, point.x, point.y) }?.target
+        return adaptive.codaTarget(point, codaBoundaries)
     }
 
     internal val adaptiveScope get() = "$profile.$inputHand.$layoutId"
+    internal val touchMapScope get() = "$adaptiveScope.$visibleLayout"
+    private var visibleLayout = 0
     private var virtualStream = false
     private val owners = mutableMapOf<Int, EditableKey>()
     private val pressedAt = mutableMapOf<Int, Long>()
@@ -49,6 +103,16 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
     }
 
     internal fun resolvedKey(x: Float, y: Float): EditableKey? {
+        if (usingDensity) {
+            val hit = physicalIndex?.at(x,y) ?: return null
+            if (visibleCoordinates) {
+                val target = activeDensity?.keyAt(hit.defaultLabel, (x-hit.left)/hit.width, (y-hit.top)/hit.height)
+                return densityKeys[target] ?: hit
+            }
+            val rect = adaptive.boxes[hit.defaultLabel] ?: return hit
+            val target = activeDensity?.keyAt(hit.defaultLabel,(x-rect.l)/rect.width,(y-rect.t)/rect.height)
+            return densityKeys[target] ?: hit
+        }
         val visible = keys.firstOrNull { it.visibility == VISIBLE && x >= it.left && x < it.right && y >= it.top && y < it.bottom } ?: return null
         if (virtualBoundaries.isEmpty()) return visible
         val p = physical(x,y,"") ?: return visible
@@ -63,7 +127,7 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
         val action = event.actionMasked
         val i = event.actionIndex
         if (action == MotionEvent.ACTION_DOWN) {
-            virtualStream = onSentenceDown != null && virtualBoundaries.isNotEmpty()
+            virtualStream = onSentenceDown != null && (usingDensity || virtualBoundaries.isNotEmpty())
             owners.clear()
             pressedAt.clear()
         }
@@ -176,6 +240,8 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
         return true
     }
 
+    internal val isSymbolBoard get() = tag == "symbols"
+    internal val geometryLanguage get() = if (isSymbolBoard) "en" else tag.toString()
     var profile = context.keyboardProfile
     val keys get() = children.filterIsInstance<EditableKey>()
 
@@ -188,7 +254,7 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
         super.onLayout(changed, l, t, r, b)
         if (width == 0 || height == 0) return
         val prefs = context.keyboardPreferences
-        val language = tag.toString()
+        val language = geometryLanguage
         val position = prefs.boardPosition(profile, language)
         val density = resources.displayMetrics.density
         val span = width * prefs.boardWidth(profile, language, position) / 100
@@ -203,9 +269,14 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
         val extraSpace = findViewById<EditableKey>(R.id.splitSpaceKey)
         val splitEnglish = language == "en" && position == BoardPosition.SPLIT
         extraSpace?.visibility = if (splitEnglish) VISIBLE else INVISIBLE
-        val rows = keys.filter { it != extraSpace }.groupBy { it.top }.toSortedMap().values
+        val original = context.originalBoardProportions
+        val quarterGrid = splitEnglish && !original
+        val slash = findViewById<EditableKey>(R.id.slashKey)
+        slash?.visibility = if (quarterGrid && !slash.hasAssignment) INVISIBLE else VISIBLE
+        val rows = keys.filter { it != extraSpace && it.visibility == VISIBLE }.groupBy { it.top }.toSortedMap().values
         // Redistribute row heights when a key needs extra room. Shorter keys may move inside their row.
-        val heights = rows.map { row -> row.maxOf { it.height * it.dimension(KeyDimension.HEIGHT) / 100f } }
+        fun rowWeight(key: EditableKey) = if (original) key.height.toFloat() else 1f
+        val heights = rows.map { row -> row.maxOf { rowWeight(it) * it.dimension(KeyDimension.HEIGHT) / 100f } }
         val total = heights.sum().coerceAtLeast(1f)
         val rowOffsets = rows.map { row ->
             val offsets = row.map { it.dimension(KeyDimension.Y) }
@@ -225,32 +296,63 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
             val halves = if (splitSpaceRow) {
                 val spaceIndex = row.indexOfFirst { it.id == R.id.spaceKey }
                 listOf(row.take(spaceIndex + 1), listOf(extraSpace!!) + row.drop(spaceIndex + 1))
+            } else if (quarterGrid) {
+                val firstRight = listOf(R.id.sixKey, R.id.yKey, R.id.hKey, R.id.bKey)[index]
+                val cut = row.indexOfFirst { it.id == firstRight }
+                listOf(row.take(cut), row.drop(cut))
             } else if (position == BoardPosition.SPLIT)
                 row.partition { it.left + it.width / 2 <= width / 2 }.toList().filter { it.isNotEmpty() }
             else listOf(row)
             // The staggered QWERTY rows extend half a key toward the hinge on each side.
-            val stagger = if (splitEnglish && (row.first().id == R.id.aKey || row.first().id == R.id.shiftKey || splitSpaceRow))
+            val stagger = if (!quarterGrid && splitEnglish && (row.first().id == R.id.aKey || row.first().geometryId == R.id.shiftKey || splitSpaceRow))
                 minOf(gap / 3, half / 10) else 0
             for ((side, group) in halves.withIndex()) {
                 val split = halves.size == 2
-                val left = if (split && side == 1) origin + half + gap - stagger
+                val unit = (span - gap) / 45f
+                val startUnit = when (index) {
+                    0, 1 -> if (side == 0) 2 else 1
+                    2 -> if (side == 0) 3 else 2
+                    else -> 0
+                }
+                val endUnit = when (index) {
+                    0, 1 -> if (side == 0) 22 else 21
+                    2 -> if (side == 0) 23 else 18
+                    3 -> if (side == 0) 21 else 22
+                    else -> if (side == 0) 23 else 22
+                }
+                val halfOrigin = if (side == 0) origin else origin + (23 * unit).roundToInt() + gap
+                val left = if (quarterGrid) halfOrigin + (startUnit * unit).roundToInt() else if (split && side == 1) origin + half + gap - stagger
                     else origin + span * row.first().left / width
-                val right = if (split && side == 0) origin + half + stagger
+                val right = if (quarterGrid) halfOrigin + (endUnit * unit).roundToInt() else if (split && side == 0) origin + half + stagger
                     else origin + span * row.last().right / width
-                val weights = group.map { it.width * it.dimension(KeyDimension.WIDTH) / 100f }
+                val weights = group.map { key ->
+                    val nominalWidth = if (!quarterGrid) key.width else when (key.geometryId) {
+                        R.id.shiftKey -> 5
+                        R.id.backspaceKey -> 9
+                        R.id.languageKey -> 6
+                        R.id.hanjaNumberPunctuationKey, R.id.commaQuestionDotExclamationKey -> 5
+                        R.id.spaceKey -> if (slash?.visibility == VISIBLE) 8 else 12
+                        R.id.splitSpaceKey -> 10
+                        R.id.enterKey -> 7
+                        else -> 4
+                    }
+                    nominalWidth * key.dimension(KeyDimension.WIDTH) / 100f
+                }
                 val sum = weights.sum().coerceAtLeast(1f)
-                val available = right - left
+                val backspaceGap = if (quarterGrid && index == 3 && side == 1) unit.roundToInt() else 0
+                val available = right - left - backspaceGap
                 val minWidth = minOf((16 * density).roundToInt(), available / (2 * group.size))
                 var x = left
                 var weight = 0f
                 group.forEachIndexed { i, key ->
+                    if (backspaceGap > 0 && key.id == R.id.backspaceKey) x += backspaceGap
                     weight += weights[i]
                     val end = if (i == group.lastIndex) right else {
                         val shift = (key.dimension(KeyDimension.X) + group[i+1].dimension(KeyDimension.X)) * density / 2
                         (left + available * weight / sum + shift).roundToInt()
                             .coerceIn(x + minWidth, right - minWidth * (group.lastIndex - i))
                     }
-                    val h = (key.height * (key.dimension(KeyDimension.HEIGHT) / 100f) * (bottom - top) / heights[index].coerceAtLeast(1f))
+                    val h = (rowWeight(key) * (key.dimension(KeyDimension.HEIGHT) / 100f) * (bottom - top) / heights[index].coerceAtLeast(1f))
                         .roundToInt().coerceIn(0, bottom - top)
                     val y = (top + (bottom - top - h) / 2 + density * key.dimension(KeyDimension.Y))
                         .roundToInt().coerceIn(top, bottom - h)
@@ -262,8 +364,8 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
             }
             top = bottom
         }
-        val scope = "$profile.$inputHand"
         if (tag != "ko") return
+        val scope = "$profile.$inputHand"
         val gridApplied = GridShift.decode(prefs.getString("touchGrid.$scope", null))?.let(::applyGrid) == true
         val group = gridKeys().filter { it.assignmentLabel("tap") == null }
         adaptive = AdaptiveTouch(group.associate { it.defaultLabel to box(it) })
@@ -272,17 +374,39 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
         }
         // Use manual layout parameters so the scaled settings preview shares the IME profile.
         val signature = buildList {
+            if (!original || prefs.contains("heightDp.$profile")) add(prefs.getInt("heightDp.$profile", 280))
             add(position.ordinal); add(prefs.boardWidth(profile,language,position)); add(prefs.boardMargin(profile,language))
             add(prefs.splitGap(profile,language)); add(resources.configuration.orientation)
             add(prefs.getString("touchGrid.$scope",null).hashCode()); add(prefs.getString("touchBoundary.$scope",null).hashCode())
             // Old normalized samples used the visibly resized rectangles.
             if (saved != null) add("virtualBoundary".hashCode())
-            group.forEach { key ->
-                add(key.id)
-                for (d in KeyDimension.entries) if (d != KeyDimension.FONT) add(key.dimension(d))
+        }
+        calibrationLayout = CalibrationLayout.from(signature, group.map { key ->
+            resources.getResourceEntryName(key.id) to KeyDimension.entries.filter { it != KeyDimension.FONT }.map(key::dimension)
+        })
+        calibrationLayout.restore(context, scope)
+        val cells = buildMap {
+            for ((rowIndex, row) in rows.withIndex()) {
+                for ((column,key) in row.sortedBy { it.left }.withIndex()) {
+                    if (key in group && key.defaultLabel.length == 1 && key.defaultLabel[0] in DensityMap.LETTERS)
+                        put(key.defaultLabel, KeyCell(column,rowIndex))
+                }
             }
         }
-        layoutId = signature.hashCode().toUInt().toString(16)
+        val firstColumn = cells.values.minOfOrNull { it.column } ?: 0
+        densityCells = cells.mapValues { (_,c) -> c.copy(column = c.column-firstColumn) }
+        // An expired pre-1.17 trial must stay off after upgrading.
+        val previousExpiry = "$densityPref.until"
+        if (prefs.contains(previousExpiry)) {
+            val migration = prefs.edit()
+            if (prefs.getLong(previousExpiry, 0L) <= System.currentTimeMillis()) migration.remove(densityPref)
+            migration.remove(previousExpiry).apply()
+        }
+        val encoded = prefs.getString(densityPref, null)
+        if (encoded != encodedDensity || densityMap?.let { it.cells != densityCells } == true) {
+            densityMap = encoded?.let { DensityMap.decode(densityCells,it,adaptive.boxes.keys) }
+            encodedDensity = encoded
+        }
         val enabled = prefs.getBoolean("adaptiveEnabled.$scope",true)
         val selected = if (enabled)
             prefs.getStringSet("adaptiveRules.$adaptiveScope",emptySet()).orEmpty() else emptySet()
@@ -292,17 +416,8 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
             selected - sameSeam.map { it.encode() }.toSet()
         }
         layers = adaptive.layers(rules)
+        visibleLayout = layers.visible.map { it.encode() }.toSet().hashCode()
         virtualBoundaries = listOfNotNull(saved) + layers.virtual
-        val commonRules = layers.visible + virtualBoundaries
-        val codaRules = if (enabled) prefs.getStringSet("codaRules.$adaptiveScope", emptySet()).orEmpty()
-            .mapNotNull(ContactBoundary::decode) else emptyList()
-        codaBoundaries = codaRules.filter { rule ->
-            supports(rule) && rule.target in pe.aioo.openmoa.hangul.simpleCodas &&
-                adaptive.edges.any { it.copy(percent = rule.percent) == rule } &&
-                commonRules.none { (it.donor == rule.donor && it.target == rule.target && it.percent >= rule.percent) ||
-                    (it.donor == rule.target && it.target == rule.donor) } &&
-                codaRules.none { it.donor == rule.target && it.target == rule.donor }
-        }
         val adjusted = group.associateWith { box(it) }.toMutableMap()
         for (edge in layers.visible) {
             val (donor,target) = pair(edge) ?: continue
@@ -333,6 +448,28 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
             key.measure(MeasureSpec.makeMeasureSpec(rect.width,MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(rect.height,MeasureSpec.EXACTLY))
             key.layout(rect.l,rect.t,rect.r,rect.b)
         }
-        boundaryAdjusted = gridApplied || layers.visible.isNotEmpty() || virtualBoundaries.isNotEmpty()
+        val ordinary = prefs.getString(ordinaryPref, null)
+        if (ordinary != ordinaryEncoding || ordinaryMap?.cells?.let { it != densityCells } == true) {
+            ordinaryMap = ordinary?.let { DensityMap.decode(densityCells, it, adaptive.boxes.keys) }
+            ordinaryEncoding = ordinary
+        }
+        val commonRules = if (usingDensity) layers.visible else layers.visible + virtualBoundaries
+        val codaRules = if (enabled) prefs.getStringSet("codaRules.$adaptiveScope", emptySet()).orEmpty()
+            .mapNotNull(ContactBoundary::decode) else emptyList()
+        codaBoundaries = codaRules.filter { rule ->
+            supports(rule) && rule.target in pe.aioo.openmoa.hangul.simpleCodas &&
+                adaptive.edges.any { it.copy(percent = rule.percent) == rule } &&
+                commonRules.none { (it.donor == rule.donor && it.target == rule.target && it.percent >= rule.percent) ||
+                    (it.donor == rule.target && it.target == rule.donor) } &&
+                codaRules.none { it.donor == rule.target && it.target == rule.donor }
+        }
+        if (usingDensity || canPreviewDensity) {
+            densityKeys = group.associateBy { it.defaultLabel }
+            physicalIndex = HitIndex(gridKeys(),width,height)
+        } else {
+            densityKeys = emptyMap()
+            physicalIndex = null
+        }
+        boundaryAdjusted = usingDensity || gridApplied || layers.visible.isNotEmpty() || virtualBoundaries.isNotEmpty()
     }
 }

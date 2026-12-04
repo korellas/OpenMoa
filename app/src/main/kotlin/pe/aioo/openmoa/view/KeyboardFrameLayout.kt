@@ -27,6 +27,7 @@ class KeyboardFrameLayout : FrameLayout {
     }
 
     var onKeyMessage: ((BaseKeyMessage) -> Unit)? = null
+    internal val keyPreview = KeyPreview()
 
     private lateinit var binding: KeyboardFrameLayoutBinding
 
@@ -36,6 +37,7 @@ class KeyboardFrameLayout : FrameLayout {
     }
 
     fun setKeyboardView(view: View) {
+        keyPreview.dismiss()
         view.parent?.let {
             if (it is ViewGroup) {
                 it.removeView(view)
@@ -45,8 +47,14 @@ class KeyboardFrameLayout : FrameLayout {
         binding.keyboardLayout.addView(view)
     }
 
+    override fun onDetachedFromWindow() {
+        keyPreview.dismiss()
+        super.onDetachedFromWindow()
+    }
 }
 
+internal val View.keyboardFrame get() = ancestors.filterIsInstance<KeyboardFrameLayout>().firstOrNull()
+
 internal fun View.sendKeyMessage(message: BaseKeyMessage) {
-    ancestors.filterIsInstance<KeyboardFrameLayout>().firstOrNull()?.onKeyMessage?.invoke(message)
+    keyboardFrame?.onKeyMessage?.invoke(message)
 }

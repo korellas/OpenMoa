@@ -48,6 +48,7 @@ internal class KeyboardThemeEditor(
         content.addView(TextView(context).apply { text = "사용자 테마"; textSize = 24f })
         content.addView(preview, -1, -2)
         val picker = Spinner(context).apply {
+            minimumHeight = dp(48)
             contentDescription = "편집할 색상"
             adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, roles.map { it.label })
             setSelection(role.ordinal)
@@ -75,7 +76,7 @@ internal class KeyboardThemeEditor(
             }, -1, dp(48))
         }
         content.addView(warning.apply {
-            setTextColor(0xffffc89f.toInt())
+            setTextColor(context.getColor(R.color.settings_error))
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         })
         val actions = LinearLayout(context).apply { gravity = Gravity.END }

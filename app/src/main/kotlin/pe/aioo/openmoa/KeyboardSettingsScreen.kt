@@ -14,6 +14,11 @@ abstract class KeyboardSettingsScreen : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        val light = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK != android.content.res.Configuration.UI_MODE_NIGHT_YES
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = light
+            isAppearanceLightNavigationBars = light
+        }
         findViewById<View>(android.R.id.content).setOnApplyWindowInsetsListener { content, insets ->
             val safe = insets.getInsets(WindowInsets.Type.systemBars() or
                 WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())

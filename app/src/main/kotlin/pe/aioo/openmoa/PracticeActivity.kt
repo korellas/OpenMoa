@@ -2,6 +2,7 @@ package pe.aioo.openmoa
 
 import pe.aioo.openmoa.hangul.SentenceCalibration
 import pe.aioo.openmoa.stats.spatialTrial
+import pe.aioo.openmoa.stats.DensityMap
 import pe.aioo.openmoa.stats.ContactBoundary
 import pe.aioo.openmoa.view.ContactBoard
 import pe.aioo.openmoa.view.ReachPlot
@@ -26,14 +27,16 @@ import android.view.WindowInsets
 import android.widget.*
 import androidx.core.widget.doAfterTextChanged
 import pe.aioo.openmoa.config.*
+import pe.aioo.openmoa.view.AngleAxis
 import pe.aioo.openmoa.view.CalibrationPlot
 import pe.aioo.openmoa.hangul.LengthCalibration
 import pe.aioo.openmoa.hangul.syllable
+import pe.aioo.openmoa.hangul.AngleDensity
 import pe.aioo.openmoa.hangul.SwipeCalibration
 import pe.aioo.openmoa.hangul.vowelExercises
 import pe.aioo.openmoa.hangul.SwipeDirection
 import pe.aioo.openmoa.hangul.SwipeAngles
-import pe.aioo.openmoa.hangul.SentenceReceiver
+import pe.aioo.openmoa.hangul.SentenceStrokeReceiver
 import pe.aioo.openmoa.hangul.SentenceStroke
 import pe.aioo.openmoa.stats.SentenceMeasurements
 import kotlin.math.*
@@ -44,19 +47,26 @@ class PracticeActivity : KeyboardSettingsScreen() {
         const val DRILL = "pe.aioo.openmoa.guided"
         internal var measuringHand: (() -> AnglePreset)? = null
         internal var stroke: ((String, Double?, String?, Float) -> Boolean)? = null
-        internal var sample: SentenceReceiver? = null
+        internal var sample: SentenceStrokeReceiver? = null
         internal var contact: ((KeyLayout, Float, Float) -> Unit)? = null
+        internal var targetTap: ((KeyLayout, Float, Float) -> Boolean)? = null
         internal var deleted: (() -> Unit)? = null
         internal val passages = pe.aioo.openmoa.hangul.measurementPassages
         private const val EXPORT_MEASUREMENT = 23
         private const val BATCH = 3
+        private const val ANGLE_CHECK_COUNT = 12
     }
 
-    private enum class Screen { START, DIRECTION, REPORT, LENGTH, COMPOUND, TEXT }
+    private enum class Screen { START, DIRECTION, REPORT, LENGTH, COMPOUND, TEXT, KEY_TAPS, ANGLE_CHECK }
     private val consonants = "ㅃㅉㄸㄲㅆㅂㅈㄷㄱㅅㅁㄴㅇㄹㅎㅋㅌㅊㅍ".toSet()
     private var screen = Screen.TEXT
     private var handChosen = false
     private lateinit var hand: AnglePreset
+    private var tapTarget = ""
+    private var angleKeys = ""
+    private var showOrdinary = false
+    private var promptedDirection = SwipeDirection.RIGHT
+    private var tapCount = 0
     private var consonant = "ㅇ"
     private var exercise = 0
     private val store by lazy { getSharedPreferences("practice_samples", MODE_PRIVATE) }
@@ -64,6 +74,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
     private val series get() = series(hand, consonant)
     private var calibration = SwipeCalibration()
     private var lengths = LengthCalibration()
+    private lateinit var sentenceStatus: TextView
     private lateinit var promptLabel: TextView
     private lateinit var countLabel: TextView
     private lateinit var feedback: EditText
@@ -73,6 +84,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
     private var challenge: String? = null
     private var challengeEdge: String? = null
     private val promptText get() = challenge ?: passages[index]
+    private var fromMeasurementList = false
     private var result = false
     private var draft = ""
     private var handDrafts = Bundle()
@@ -92,6 +104,12 @@ class PracticeActivity : KeyboardSettingsScreen() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        fromMeasurementList = state?.getBoolean("fromMeasurementList") ?: false
+        state?.getString("promptedDirection")?.let { promptedDirection = SwipeDirection.valueOf(it) }
+        tapTarget = state?.getString("tapTarget").orEmpty()
+        angleKeys = state?.getString("angleKeys").orEmpty()
+        showOrdinary = state?.getBoolean("showOrdinary") ?: intent.getBooleanExtra("showResult", false)
+        tapCount = state?.getInt("tapCount") ?: 0
         hand = state?.getString("hand")?.let(AnglePreset::valueOf) ?: keyboardPreferences.calibrationHand()
         challenge = state?.getString("challenge")
         challengeEdge = state?.getString("challengeEdge")
@@ -109,9 +127,29 @@ class PracticeActivity : KeyboardSettingsScreen() {
         if (screen == Screen.DIRECTION && calibration.complete) screen = Screen.REPORT
         index = state?.getInt("index") ?: store.getInt(progressKey, 0).coerceIn(passages.indices)
         result = state?.getBoolean("result") ?: intent.getBooleanExtra("showResult", false)
+        if (screen == Screen.ANGLE_CHECK && tapCount !in angleKeys.indices) {
+            screen = Screen.TEXT
+            result = true
+        }
         if (result) handChosen = true
         draft = state?.getString("draft").orEmpty()
+        if (state == null && intent.getBooleanExtra("directionCheck", false)) {
+            val board = ContactBoard(this, keyboardProfile, hand, emptyList()).board
+            val keys = availableConsonants(board)
+            if (keys.isNotEmpty()) {
+                val samples = measurements.read().groupBy { it.key }.mapValues { SentenceCalibration(it.value) }
+                promptedDirection = recommendedDirection(keys, samples)
+                angleKeys = directionKeys(keys, samples, promptedDirection).joinToString("")
+                handChosen = true
+                screen = Screen.ANGLE_CHECK
+            }
+        }
         render()
+    }
+
+    override fun onRestart() {
+        super.onRestart()
+        if (screen == Screen.TEXT && result) render()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -127,6 +165,19 @@ class PracticeActivity : KeyboardSettingsScreen() {
         stroke = ::receiveStroke
         sample = ::measureSentence
         contact = ::measureContact
+        targetTap = { board, x, y ->
+            val measuring = screen == Screen.KEY_TAPS
+            if (measuring && tapTarget in board.adaptive.boxes) {
+                val point = board.physical(x, y, "keytap.$tapTarget")
+                if (point != null) {
+                    val actual = board.resolvedKey(x,y)?.defaultLabel
+                    measurements.add(KeyContact(actual, null, null, tapTarget, null, null,
+                        adjusted = board.boundaryAdjusted, physical = point, densityMapId = board.activeDensity?.id))
+                    countLabel.text = "기록 ${++tapCount}회"
+                }
+            }
+            measuring
+        }
         deleted = ::backspace
     }
 
@@ -169,6 +220,15 @@ class PracticeActivity : KeyboardSettingsScreen() {
         if (caret < input.length()) retainedPositions.keys.removeAll { it >= caret }
         val keys = board.keys.filter { it.visibility == View.VISIBLE && it.width > 0 && it.height > 0 }
         val hit = board.resolvedKey(x,y)
+        val mode = when {
+            board.usingDensity -> "개인 타점 지도"
+            board.boundaryAdjusted || board.codaBoundaries.isNotEmpty() -> "부분 경계 보정"
+            else -> "표시된 키 경계"
+        }
+        val physicalKey = keys.firstOrNull { x >= it.left && x < it.right && y >= it.top && y < it.bottom }?.defaultLabel
+        val changed = if (physicalKey != null && hit != null && physicalKey != hit.defaultLabel)
+            " · $physicalKey 위치 → ${hit.defaultLabel} 판정" else ""
+        sentenceStatus.text = "${board.inputHand.label} · $mode$changed"
         // Function keys (especially delete) can be deliberate while a syllable is expected.
         val consonantHit = hit?.defaultLabel?.singleOrNull()?.let(consonants::contains) == true
         val space = keys.firstOrNull { it.id == R.id.spaceKey }
@@ -189,10 +249,10 @@ class PracticeActivity : KeyboardSettingsScreen() {
             else -> TouchRole.COMPOUND_CODA
         }
         val intended = keys.firstOrNull { it.defaultLabel == expected }
-        val keyName = hit?.let { if (consonantHit) it.defaultLabel
+        val keyName = hit?.let { if (characterKey) it.defaultLabel
             else it.contentDescription?.toString()?.ifBlank { it.defaultLabel } ?: it.defaultLabel }
         val id = measurements.add(KeyContact(keyName, hit?.let { (x-it.left)/it.width }, hit?.let { (y-it.top)/it.height },
-            expected, intended?.let { (x-it.left)/it.width }, intended?.let { (y-it.top)/it.height }, board.boundaryAdjusted, physical = board.physical(x,y, (if (challenge == null) index else passages.indexOfFirst { promptText in it }).toString()), role = role))
+            expected, intended?.let { (x-it.left)/it.width }, intended?.let { (y-it.top)/it.height }, board.boundaryAdjusted, physical = board.physical(x,y, if (challenge == null) index.toString() else "challenge.${passages.indexOfFirst { promptText in it }}"), role = role, densityMapId = board.activeDensity?.id))
         if (keyName != null) downContacts[keyName] = id
     }
 
@@ -205,7 +265,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
         retryIndex = SentenceStroke.targetIndex(promptText, input.text, affected, affected)
     }
 
-    private fun measureSentence(key: String, angles: List<Double>, vowel: String?, distance: Float, appliedCoda: String?) {
+    private fun measureSentence(key: String, angles: List<Double>, vowel: String?, distance: Float, appliedCoda: String?, shadowVowel: String?) {
         val input = sentenceField() ?: return
         val touch = downContacts.remove(key)?.let { key to it }
         if (touch != null && touch.first == key && input.selectionStart == input.selectionEnd && input.selectionStart in 0..input.length()) {
@@ -216,7 +276,8 @@ class PracticeActivity : KeyboardSettingsScreen() {
         retryIndex = null
         val coda = SentenceStroke.pendingCoda(promptText, input.text, input.selectionStart, input.selectionEnd)
         val target = pos?.takeIf { coda == null }?.let { promptText[it] }
-        val stroke = SentenceStroke(target, key, vowel, angles, distance, retry, contactIndex = touch?.second, expectedCoda = coda, appliedCoda = appliedCoda)
+        val stroke = SentenceStroke(target, key, vowel, angles, distance, retry, contactIndex = touch?.second, expectedCoda = coda, appliedCoda = appliedCoda,
+            shadowVowel = shadowVowel.takeIf { challenge == null })
         if (coda != null && touch != null && vowel == null && angles.isEmpty()) measurements.confirmCodaTap(touch.second, coda)
         val expectedTap = when {
             coda != null -> true
@@ -226,9 +287,10 @@ class PracticeActivity : KeyboardSettingsScreen() {
         if (target != null || expectedTap != null || angles.isNotEmpty()) measurements.add(stroke.copy(expectedTap = expectedTap))
     }
 
-    override fun onPause() { measuringHand = null; stroke = null; sample = null; contact = null; deleted = null; super.onPause() }
+    override fun onPause() { targetTap = null; measuringHand = null; stroke = null; sample = null; contact = null; deleted = null; super.onPause() }
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
+        out.putBoolean("fromMeasurementList",fromMeasurementList)
         out.putString("challenge", challenge)
         out.putString("challengeEdge", challengeEdge)
         out.putString("exportProfile", exportProfile)
@@ -239,6 +301,11 @@ class PracticeActivity : KeyboardSettingsScreen() {
         out.putBundle("handDrafts", handDrafts)
         out.putBoolean("handChosen", handChosen)
         out.putString("hand", hand.name)
+        out.putString("tapTarget", tapTarget)
+        out.putInt("tapCount", tapCount)
+        out.putString("promptedDirection", promptedDirection.name)
+        out.putString("angleKeys", angleKeys)
+        out.putBoolean("showOrdinary", showOrdinary)
         out.putString("key", consonant)
         out.putString("screen", screen.name)
         out.putInt("exercise", exercise)
@@ -276,12 +343,52 @@ class PracticeActivity : KeyboardSettingsScreen() {
             it.windowInsetsController?.hide(WindowInsets.Type.ime())
         }
         retryIndex = null
+        if (screen == Screen.START) fromMeasurementList = true
+        if (next == Screen.START) fromMeasurementList = false
         screen = next
         render()
     }
 
 
-    private fun practiceField(tag: String) = EditText(this).apply {
+    private fun practiceField(tag: String) = object : EditText(this) {
+        private val wave = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = getColor(R.color.settings_error)
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = resources.displayMetrics.density
+        }
+
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            super.onDraw(canvas)
+            val lines = layout ?: return
+            val value = editableText
+            val marks = value.getSpans(0, value.length, TypoInk::class.java)
+            if (marks.isEmpty()) return
+            canvas.save()
+            canvas.translate(compoundPaddingLeft.toFloat(), totalPaddingTop.toFloat())
+            val step = wave.strokeWidth * 2
+            for (mark in marks) {
+                val offset = value.getSpanStart(mark)
+                val line = lines.getLineForOffset(offset)
+                val start = lines.getPrimaryHorizontal(offset)
+                val end = if (offset + 1 == lines.getLineEnd(line)) lines.getLineRight(line)
+                    else lines.getPrimaryHorizontal(offset + 1)
+                val base = lines.getLineBaseline(line) + step
+                val curve = android.graphics.Path()
+                var x = minOf(start, end)
+                val right = maxOf(start, end)
+                curve.moveTo(x, base)
+                var bend = step
+                while (x < right) {
+                    val next = minOf(right, x + 2 * step)
+                    curve.quadTo((x + next) / 2, base + bend, next, base)
+                    bend = -bend
+                    x = next
+                }
+                canvas.drawPath(curve, wave)
+            }
+            canvas.restore()
+        }
+    }.apply {
         privateImeOptions = tag
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
@@ -317,17 +424,18 @@ class PracticeActivity : KeyboardSettingsScreen() {
         fun choice(row: LinearLayout, title: String, active: Boolean, select: () -> Unit) {
             row.addView(Button(this, null, android.R.attr.borderlessButtonStyle).apply {
                 text = title
+                minHeight = dp(48)
                 isSelected = active
                 minWidth = 0
                 isAllCaps = false
                 setPadding(0, 0, 0, 0)
-                setTextColor(if (active) 0xff141b28.toInt() else 0xffd4deec.toInt())
+                setTextColor(if (active) getColor(R.color.settings_ink) else getColor(R.color.settings_secondary))
                 background = GradientDrawable().apply {
                     cornerRadius = dp(10).toFloat()
-                    setColor(if (active) 0xffa9c6ff.toInt() else 0xff282f39.toInt())
+                    setColor(if (active) getColor(R.color.settings_accent_soft) else getColor(R.color.settings_surface))
                 }
                 setOnClickListener { select() }
-            }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
         }
         for (h in listOf(AnglePreset.LEFT, AnglePreset.BOTH, AnglePreset.RIGHT))
             choice(hands, h.label, handChosen && h == hand) { selectHand(h); render() }
@@ -338,7 +446,9 @@ class PracticeActivity : KeyboardSettingsScreen() {
             result = true
             navigate(Screen.TEXT)
         }
-        label("자음 하나씩 측정", 19f)
+        directionActions(availableConsonants(ContactBoard(this, keyboardProfile, hand, emptyList()).board),
+            measurements.read().groupBy { it.key }.mapValues { SentenceCalibration(it.value) })
+        label("개별 키 정밀 측정", 19f)
         for (keys in listOf("ㅃㅉㄸㄲㅆ", "ㅂㅈㄷㄱㅅ", "ㅁㄴㅇㄹㅎ", "ㅋㅌㅊㅍ")) {
             val row = LinearLayout(this)
             page.addView(row)
@@ -356,7 +466,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
         }
         val size = calibration.samples.size
         label("$consonant · ${hand.label}   $size / ${SwipeCalibration.ROUNDS * 8}획", 17f)
-        if (!calibration.complete) action(if (size == 0) "글자로 각도 측정" else "각도 측정 이어서") { navigate(Screen.DIRECTION) }
+        if (!calibration.complete) action(if (size == 0) "$consonant 키만 측정" else "$consonant 키 측정 이어서") { navigate(Screen.DIRECTION) }
         if (size > 0) action("각도 분포와 추천 보기") { navigate(Screen.REPORT) }
         action(if (lengths.complete) "긋기 길이 결과" else "탭과 긋기 길이 측정") { navigate(Screen.LENGTH) }
         action("복합 모음 연습") { exercise = 0; navigate(Screen.COMPOUND) }
@@ -396,7 +506,14 @@ class PracticeActivity : KeyboardSettingsScreen() {
             when (screen) {
                 Screen.LENGTH -> store.edit().remove("length.$series").apply()
                 Screen.DIRECTION, Screen.REPORT -> store.edit().remove(series).apply()
-                Screen.TEXT -> { measurements.clear(); resetText() }
+                Screen.TEXT -> {
+                    val prefs = keyboardPreferences
+                    val edit = prefs.edit()
+                    prefs.all.keys.filter { it.startsWith("densityMap.v1.$keyboardProfile.$hand.") }.forEach(edit::remove)
+                    edit.apply()
+                    measurements.clear()
+                    resetText()
+                }
                 else -> exercise = 0
             }
             loadSamples()
@@ -417,8 +534,8 @@ class PracticeActivity : KeyboardSettingsScreen() {
         if (proposed == null) label("탭과 긋기 거리를 구분하기 어렵습니다. 평소 속도로 다시 측정해 보세요.", 16f)
         else {
             label("추천 판정 길이   $proposed dp", 22f)
-            if (proposed != current || hand != prefs.calibrationHand()) action("${hand.label} 선택 및 $consonant 추천 길이 적용") {
-                val edit = prefs.edit().putInt("distance.$series", proposed)
+            if (proposed != current || hand != prefs.calibrationHand()) action("${hand.label} 선택 및 $consonant 추천 길이 적용" + manualResetLabel(manualLengthKey(keyboardProfile,hand))) {
+                val edit = prefs.edit().remove(manualLengthKey(keyboardProfile,hand)).putInt("distance.$series", proposed)
                 if (hand != prefs.calibrationHand()) edit.putString("anglePreset", hand.name)
                 edit.apply()
                 render()
@@ -481,11 +598,63 @@ class PracticeActivity : KeyboardSettingsScreen() {
         }
     }
 
+    private fun availableConsonants(board: KeyLayout) = board.keys
+        .filter { it.visibility == View.VISIBLE && it.width > 0 && it.assignmentLabel("tap") == null }
+        .map { it.defaultLabel }.filter { it.singleOrNull() in consonants }.distinct().toList()
+
+    private fun recommendedDirection(keys: List<String>, samples: Map<String, SentenceCalibration>) =
+        SwipeDirection.entries.minBy { d -> keys.sumOf { samples[it]?.anglesFor(d)?.size ?: 0 } }
+
+    private fun directionKeys(keys: List<String>, samples: Map<String, SentenceCalibration>, d: SwipeDirection) =
+        keys.sortedWith(compareBy<String> { samples[it]?.anglesFor(d)?.size ?: 0 }
+            .thenBy { key -> SwipeDirection.entries.sumOf { samples[key]?.anglesFor(it)?.size ?: 0 } }).take(ANGLE_CHECK_COUNT)
+
+    private fun directionActions(keys: List<String>, samples: Map<String, SentenceCalibration>) {
+        if (keys.isEmpty()) return
+        val suggested = recommendedDirection(keys, samples)
+        fun sequence(d: SwipeDirection) = directionKeys(keys, samples, d)
+        fun begin(d: SwipeDirection) {
+            promptedDirection = d
+            angleKeys = sequence(d).joinToString("")
+            tapCount = 0
+            result = false
+            navigate(Screen.ANGLE_CHECK)
+        }
+        action("추천 방향 ${suggested.arrow} · ${sequence(suggested).size}글자 측정") { begin(suggested) }
+        action("측정 방향 직접 선택") {
+            val dirs = SwipeDirection.entries
+            AlertDialog.Builder(this).setTitle("어느 방향을 측정할까요?")
+                .setItems(dirs.map { d -> "${d.arrow}　${sequence(d).take(4).joinToString("") { syllable(it, d.vowel).orEmpty() }}…" }.toTypedArray()) { _, i -> begin(dirs[i]) }
+                .show()
+        }
+    }
+
+    private fun updateAnglePrompt() {
+        val text = SpannableString(angleKeys.map { syllable(it.toString(), promptedDirection.vowel) }.joinToString(""))
+        text.setSpan(UnderlineSpan(), tapCount, tapCount + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (tapCount > 0) text.setSpan(ForegroundColorSpan(0xff8492a3.toInt()), 0, tapCount, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        promptLabel.text = text
+        countLabel.text = "${tapCount + 1} / ${angleKeys.length} · ${angleKeys[tapCount]} 키 · 남은 ${angleKeys.length - tapCount}글자"
+    }
+
     private fun lengthTarget() = syllable(consonant,
         SwipeCalibration.directions[(lengths.samples.size / 2) % SwipeCalibration.directions.size].vowel)
 
     private fun receiveStroke(key: String, angle: Double?, vowel: String?, distance: Float): Boolean {
         when (screen) {
+            Screen.ANGLE_CHECK -> {
+                val expected = angleKeys[tapCount].toString()
+                if (key != expected || angle == null || !angle.isFinite()) {
+                    countLabel.text = "${tapCount + 1} / ${angleKeys.length} · $expected 키에서 ${promptedDirection.arrow} 방향으로"
+                    return true
+                }
+                val target = requireNotNull(syllable(key, promptedDirection.vowel)).single()
+                measurements.add(SentenceStroke(target, key, vowel, listOf(angle), distance, promptedDirection = promptedDirection))
+                if (++tapCount == angleKeys.length) {
+                    result = true
+                    navigate(Screen.TEXT)
+                } else updateAnglePrompt()
+            }
             Screen.LENGTH -> {
                 if (lengths.complete) return true
                 if (key != consonant || (!lengths.expectsTap && distance == 0f)) {
@@ -526,35 +695,48 @@ class PracticeActivity : KeyboardSettingsScreen() {
         return true
     }
 
-    private fun degrees(value: Double) = "${SwipeAngles.wrap(value).roundToInt() % 360}°"
+    private val angleLegend = "↑ ㅗ가 0°입니다. 실선은 현재 경계, 점선은 후보 경계입니다. 경계를 누르면 확대됩니다."
+
+    private fun degrees(value: Double) = "${AngleAxis.bearing(value).roundToInt()}°"
+
+    private fun differs(current: SwipeAngles, proposal: SwipeAngles) =
+        current.directions.indices.any { abs(current.end(it) - proposal.end(it)) > .000001 }
 
     private fun applyAngleAction(key: String, proposed: SwipeAngles) {
+        action("${hand.label} · ${if (key == "*") "공통" else key} 측정 각도 적용" + manualResetLabel(manualAngleKey(keyboardProfile,hand))) { saveAngles(key, proposed) }
+    }
+
+    private fun manualResetLabel(setting: String) = if (keyboardPreferences.contains(setting)) " · 수동 해제" else ""
+
+    private fun saveAngles(key: String, proposed: SwipeAngles) {
         val prefs = keyboardPreferences
         val setting = "calibrated.${series(hand, key)}"
-        action("${hand.label} 선택 및 $key 추천 각도 적용") {
-            val edit = prefs.edit()
-            val boundaries = proposed.directions.indices.joinToString(",") { proposed.end(it).toString() }
-            edit.putString("$setting.previous", prefs.getString(setting, null))
-            edit.putString("$setting.applied", boundaries)
-            if (hand != prefs.calibrationHand()) {
-                edit.putString("$setting.previousHand", prefs.anglePreset().name)
-                edit.putString("anglePreset", hand.name)
-            } else edit.remove("$setting.previousHand")
-            edit.putString(setting, boundaries).apply()
-            render()
-        }
+        val edit = prefs.edit().remove(manualAngleKey(keyboardProfile,hand))
+        val boundaries = proposed.encodedEnds()
+        edit.putString("$setting.previousManual", prefs.getString(manualAngleKey(keyboardProfile, hand), null))
+        edit.putString("$setting.previous", prefs.getString(setting, null))
+        edit.putString("$setting.applied", boundaries)
+        if (hand != prefs.calibrationHand()) {
+            edit.putString("$setting.previousHand", prefs.anglePreset().name)
+            edit.putString("anglePreset", hand.name)
+        } else edit.remove("$setting.previousHand")
+        edit.putString(setting, boundaries).apply()
+        render()
     }
 
     private fun undoAngleAction(key: String) {
         val prefs = keyboardPreferences
         val setting = "calibrated.${series(hand, key)}"
         if (!prefs.contains("$setting.applied") || prefs.getString(setting, null) != prefs.getString("$setting.applied", null)) return
-        action("$key 이전 각도로 되돌리기") {
+        action("${if (key == "*") "공통" else key} 이전 각도로 되돌리기") {
             val edit = prefs.edit().putString(setting, prefs.getString("$setting.previous", null))
             prefs.getString("$setting.previousHand", null)?.let {
                 if (prefs.anglePreset() == hand) edit.putString("anglePreset", it)
             }
-            edit.remove("$setting.applied").remove("$setting.previous").remove("$setting.previousHand").apply()
+            prefs.getString("$setting.previousManual", null)?.let { manual ->
+                if (!prefs.contains(manualAngleKey(keyboardProfile, hand))) edit.putString(manualAngleKey(keyboardProfile, hand), manual)
+            }
+            edit.remove("$setting.applied").remove("$setting.previous").remove("$setting.previousHand").remove("$setting.previousManual").apply()
             render()
         }
     }
@@ -562,7 +744,8 @@ class PracticeActivity : KeyboardSettingsScreen() {
     private fun report() {
         val prefs = keyboardPreferences
         val current = prefs.keyAngles(keyboardProfile, consonant, hand)
-        val proposed = calibration.recommendation()
+        val model = calibration.densityModel(current)
+        val proposed = model?.angles
         label("$consonant · ${hand.label} 각도 분포", 24f)
         action("테스트 초기화") { resetCurrent() }
         val switchHand = Spinner(this)
@@ -586,15 +769,15 @@ class PracticeActivity : KeyboardSettingsScreen() {
             val before = calibration.checkScore(current)
             val after = calibration.checkScore(proposed)
             label("검증용 ${checks}획   현재 $before / $checks   ·   추천 $after / $checks", 17f)
-            if (after > before) applyAngleAction(consonant, proposed)
-            else label("검증 결과 현재 설정을 유지해도 좋습니다.", 15f)
+            if (differs(current, proposed)) applyAngleAction(consonant, proposed)
         } else if (calibration.complete) label("방향 분포가 겹치거나 순서가 뒤바뀌어 경계를 추천하기 어렵습니다.", 15f)
         else action("측정 이어서 · ${calibration.samples.size} / ${SwipeCalibration.ROUNDS * 8}획") { navigate(Screen.DIRECTION) }
         if (calibration.samples.isEmpty()) label("이 손과 자음으로 측정한 획이 없습니다.", 15f)
         undoAngleAction(consonant)
-        label("흰 실선은 현재 경계, 초록 점선은 추천 경계입니다. 점은 한 획의 첫 판정 각도, 같은 색 선은 평균, 부채꼴은 ±1 표준편차입니다. 아래 방향을 누르면 따로 볼 수 있습니다.", 15f)
-        val plot = CalibrationPlot(this, current, proposed, observations = calibration::observations)
+        label("첫 긋기 각도 분포 · 아래 방향을 누르면 그 방향만 볼 수 있습니다.", 15f)
+        val plot = CalibrationPlot(this, current, proposed, curves = model?.curves.orEmpty(), observations = calibration::observations)
         page.addView(plot, -1, dp(235))
+        label(angleLegend, 14f)
         for ((i, d) in current.directions.withIndex()) {
             val n = calibration.observations(d).size
             val dist = calibration.distribution(d)
@@ -618,10 +801,22 @@ class PracticeActivity : KeyboardSettingsScreen() {
         retainedPositions.clear()
         released = null
         downContacts.clear()
-        handlePageBack(screen != Screen.START) { navigate(Screen.START) }
+        val statusEntry = intent.getBooleanExtra("showResult", false)
+        val root = screen == Screen.TEXT && !fromMeasurementList && result == statusEntry
+        handlePageBack(!root) {
+            when {
+                screen == Screen.KEY_TAPS || screen == Screen.ANGLE_CHECK -> { result = true; navigate(Screen.TEXT) }
+                fromMeasurementList || screen !in listOf(Screen.TEXT, Screen.START) -> navigate(Screen.START)
+                else -> {
+                    result = statusEntry
+                    if (statusEntry) challenge = null
+                    navigate(Screen.TEXT)
+                }
+            }
+        }
         page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(10), dp(20), dp(16))
+            setPadding(dp(16), dp(8), dp(16), dp(16))
         }
         setContentView(ScrollView(this).apply { addView(page) })
         when (screen) {
@@ -629,6 +824,31 @@ class PracticeActivity : KeyboardSettingsScreen() {
             Screen.REPORT -> { report(); return }
             Screen.LENGTH -> { if (lengths.complete) lengthResult() else guided(); return }
             Screen.DIRECTION, Screen.COMPOUND -> { guided(); return }
+            Screen.ANGLE_CHECK -> {
+                label("${hand.label} · ${promptedDirection.arrow} 방향 측정", 22f)
+                promptLabel = label("", 34f)
+                countLabel = label("", 16f)
+                updateAnglePrompt()
+                feedback = practiceField(DRILL).apply {
+                    isSingleLine = true
+                    hint = "밑줄 친 글자부터 같은 방향으로 이어 쓰세요"
+                    page.addView(this)
+                }
+                action("결과로 돌아가기") { result = true; navigate(Screen.TEXT) }
+                openKeyboard(feedback)
+                return
+            }
+            Screen.KEY_TAPS -> {
+                label("$tapTarget 키 타점 측정", 24f)
+                countLabel = label("기록 ${tapCount}회", 16f)
+                val input = practiceField(DRILL).apply {
+                    hint = "실제 자판에서 $tapTarget 키를 평소처럼 누르세요"
+                    page.addView(this)
+                }
+                action("측정 끝내고 결과 보기") { result = true; navigate(Screen.TEXT) }
+                openKeyboard(input)
+                return
+            }
             Screen.TEXT -> Unit
         }
         if (result) { sentenceReport(); return }
@@ -652,9 +872,10 @@ class PracticeActivity : KeyboardSettingsScreen() {
         }
         header.addView(options)
         val hands = RadioGroup(this).apply { orientation = LinearLayout.HORIZONTAL }
-        label(if (handChosen) "측정 중 · ${hand.label}" else "이 문장을 입력할 손을 선택하세요", 16f)
+        sentenceStatus = label(if (handChosen) "${hand.label} · 첫 터치에서 적용 경계 확인" else "이 문장을 입력할 손을 선택하세요", 16f)
         for (h in listOf(AnglePreset.LEFT, AnglePreset.BOTH, AnglePreset.RIGHT)) {
             hands.addView(RadioButton(this).apply {
+                minimumHeight = dp(48)
                 text = h.label
                 isChecked = handChosen && hand == h
                 setOnClickListener { if (!handChosen || hand != h) { selectHand(h); render() } }
@@ -703,7 +924,11 @@ class PracticeActivity : KeyboardSettingsScreen() {
             val reference = SpannableString(prompt)
             value.getSpans(0, value.length, TypoInk::class.java).forEach(value::removeSpan)
             val errors = diff?.typedErrors.orEmpty()
-            for (i in errors) value.setSpan(TypoInk(), i, i+1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            for (i in errors) value.setSpan(TypoInk(getColor(R.color.settings_error)), i, i+1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            diff?.anchoredCursor?.takeIf { it in prompt.indices }?.let { cursor ->
+                reference.setSpan(android.text.style.BackgroundColorSpan(getColor(R.color.settings_accent_soft)), cursor, cursor+1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                reference.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), cursor, cursor+1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
             val promptErrors = diff?.promptErrors.orEmpty()
             for (i in promptErrors) {
                 reference.setSpan(UnderlineSpan(), i, i+1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -732,9 +957,10 @@ class PracticeActivity : KeyboardSettingsScreen() {
         val prefs = keyboardPreferences
         if (!prefs.getBoolean("adaptiveEnabled.$keyboardProfile.$hand",true)) return
         val key = "adaptiveRules.${board.adaptiveScope}"
-        val samples = measurements.contacts(1600)
+        val samples = measurements.contacts(1600).map(board.calibrationLayout::normalize)
         val edit = prefs.edit()
         for ((storage, coda) in listOf(key to false, "codaRules.${board.adaptiveScope}" to true)) {
+            if (board.usingDensity && !coda) continue
             val selected = board.adaptive.evaluate(samples, board.layoutId, coda)
                 .filter { it.checked }.map { it.rule.encode() }.toSet()
             if (selected != prefs.getStringSet(storage,emptySet())) edit.putStringSet(storage,selected)
@@ -746,6 +972,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
         val enabledKey = "adaptiveEnabled.$keyboardProfile.$hand"
         val enabled = keyboardPreferences.getBoolean(enabledKey,true)
         if (reportDetails) page.addView(Switch(this).apply {
+            minimumHeight = dp(48)
             text = "문장마다 타점 보정 갱신 · ${hand.label}"
             isChecked = enabled
             setOnCheckedChangeListener { _, on ->
@@ -756,19 +983,19 @@ class PracticeActivity : KeyboardSettingsScreen() {
         })
         val pending = if (enabled) "검증 대기" else "꺼짐"
         val visible = board.layers.visible.joinToString(" · ") { "${it.donor}→${it.target}" }
-        if (reportDetails) label("자동 자판 배치   ${visible.ifEmpty { pending }}", 15f)
+        if (reportDetails && !board.usingDensity) label("자동 자판 배치   ${visible.ifEmpty { pending }}", 15f)
         val hitAreas = board.virtualBoundaries.joinToString(" · ") { rule ->
             val source = if (rule in board.layers.virtual) "자동" else "저장한 보정"
             "${rule.donor}→${rule.target} ${rule.percent}% ($source)"
         }
-        if (reportDetails || hitAreas.isNotEmpty()) label("키별 입력 경계   ${hitAreas.ifEmpty { pending }}", 15f)
+        if (!board.usingDensity && (reportDetails || hitAreas.isNotEmpty())) label("키별 입력 경계   ${hitAreas.ifEmpty { pending }}", 15f)
         val codaEvidence = board.adaptive.evaluate(contacts, board.layoutId, coda = true)
         val codaState = board.codaBoundaries.joinToString(" · ") { "${it.donor}→${it.target} ${it.percent}%" }
         if (reportDetails || codaState.isNotEmpty()) label("홑받침 탭 보정   ${codaState.ifEmpty { pending }}", 15f)
         val codaTaps = contacts.filter { it.plainCodaTap && it.physical?.layout == board.layoutId }
         if (reportDetails) label("이번 배치의 홑받침 탭 ${codaTaps.size}회 · 목표 키 밖 ${codaTaps.count { it.physical?.key != it.intended }}회", 14f)
         val stats = pe.aioo.openmoa.stats.InputStatistics(this)
-        val evidence = board.adaptive.evaluate(contacts,board.layoutId)
+        val evidence = if (board.usingDensity) emptyList() else board.adaptive.evaluate(contacts,board.layoutId)
         val testedCoda = codaEvidence.firstOrNull { challengeEdge == "${board.adaptiveScope}/coda/${it.rule.donor}/${it.rule.target}" }
         if (challenge == null && testedCoda != null) {
             val state = if (testedCoda.rule in board.codaBoundaries) "적용 중" else "현재 설정 유지"
@@ -805,20 +1032,17 @@ class PracticeActivity : KeyboardSettingsScreen() {
             retryIndex = null
             render()
         }
+        if (!reportDetails) return
         val codaTrial = codaEvidence.filter { it.recovered > 0 && !it.checked }.sortedByDescending { it.recovered }
             .firstNotNullOfOrNull { e ->
-                board.adaptive.challengeText(e.rule.donor, e.rule.target, passages, previous, coda = true)?.let { e.rule to it }
+                board.adaptive.challengeText(e.rule.donor, e.rule.target, passages, previous, coda = true)?.let { e to it }
             }
         if (codaTrial != null) {
-            val (rule, phrase) = codaTrial
-            action("${rule.donor} · ${rule.target} 홑받침 확인 문장") {
+            val (candidate, phrase) = codaTrial
+            val rule = candidate.rule
+            label("측정 문장에서 받침 ${rule.target}을 ${rule.donor} 쪽에 누른 타점 ${candidate.recovered}회 · 후보 범위 안의 ${rule.donor} 정타 ${candidate.lost}회", 14f)
+            action("${rule.donor} · ${rule.target} 홑받침 확인 문장 (선택)") {
                 startChallenge("${board.adaptiveScope}/coda/${rule.donor}/${rule.target}", phrase)
-            }
-        } else if (board.codaBoundaries.isEmpty()) {
-            board.adaptive.challengeText("ㅌ", "ㄴ", passages, previous, coda = true)?.let { phrase ->
-                action("ㄴ · ㅌ 홑받침 확인 문장") {
-                    startChallenge("${board.adaptiveScope}/coda/ㅌ/ㄴ", phrase)
-                }
             }
         }
         val (best, phrase) = evidence.asSequence()
@@ -831,85 +1055,436 @@ class PracticeActivity : KeyboardSettingsScreen() {
         val edge = best.rule
         val estimate = best.neighbourShare?.let { " · 분포상 ${edge.target} 추정 ${(100*it).roundToInt()}%" + if (best.historicEstimate) " (이전 배치 추정)" else "" } ?: " · 분포 표본 부족"
         if (reportDetails) label("${edge.donor}와 ${edge.target} 사이 · 목표 미상 경계 입력 ${near(best)}회 · 삭제 후 이웃 키 재입력 ${retries(best)}회 · 문장 경계 오타 ${best.recovered + best.historicMisses}회$estimate",14f)
-        action("${edge.donor} · ${edge.target} 경계 확인 문장") {
+        action("${edge.donor} · ${edge.target} 경계 확인 문장 (선택)") {
             startChallenge("${board.adaptiveScope}/${edge.encode()}", phrase)
         }
     }
 
-    private fun decisionMaps(board: ContactBoard, current: SwipeAngles, angle: SwipeAngles?,
+    private fun decisionMaps(board: ContactBoard, current: SwipeAngles, commonFit: SentenceCalibration.Fit?,
                              analysis: SentenceCalibration, data: List<SentenceStroke>) {
-        label("터치 판정 경계", 20f)
+        val title = label("타점 지도 · 현재 경계", 20f)
         board.isClickable = true
         board.codaMode = codaMap
         board.heatmap = showHeatmap
-        page.addView(board, -1, dp(180))
-        val probe = label("선을 사이에 두고 눌러보세요. 색 띠는 이웃 키로 입력되는 영역입니다.", 14f)
+        board.ordinary = showOrdinary
+        val sources = RadioGroup(this).apply { orientation = LinearLayout.HORIZONTAL }
+        page.addView(sources)
+        page.addView(board, -1, LinearLayout.LayoutParams.WRAP_CONTENT)
+        fun mapHint(): String {
+            if (!showOrdinary) return "측정 타점 · 키를 눌러 판정 경계를 확인하세요."
+            val n = board.ordinaryCount()
+            if (n == 0L) return if (keyboardPreferences.getBoolean("statistics", false))
+                "이 손과 배치로 다른 앱에서 입력하면 타점이 쌓입니다."
+                else "평소 타점을 모으려면 설정 홈 → 입력 통계 → 이 기기에 통계 저장을 켜세요."
+            return "평소 타점 ${n}회 · 키마다 가장 자주 누른 위치가 노란색입니다."
+        }
+        val probe = label(mapHint(), 14f)
         probe.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        val allKeys = action("전체 키 보기") {}.apply { visibility = View.GONE }
+        val measureKey = action("이 키의 타점 측정") {
+            tapTarget = board.selectedKey ?: return@action
+            tapCount = 0
+            result = false
+            navigate(Screen.KEY_TAPS)
+        }.apply { visibility = View.GONE }
         val switches = LinearLayout(this)
         page.addView(switches)
-        switches.addView(Switch(this).apply {
+        val heatSwitch = Switch(this).apply {
             text = "터치 밀도 히트맵"
             minHeight = dp(48)
             isChecked = showHeatmap
             setOnCheckedChangeListener { _, on -> showHeatmap = on; board.heatmap = on }
-        })
+        }
+        switches.addView(heatSwitch)
+        heatSwitch.visibility = if (showOrdinary) View.GONE else View.VISIBLE
+        for ((ordinary, name) in listOf(false to "측정 문장", true to "평소 입력")) {
+            sources.addView(RadioButton(this).apply {
+                minimumHeight = dp(48)
+                id = View.generateViewId()
+                text = name
+                isChecked = showOrdinary == ordinary
+                setOnClickListener {
+                    if (showOrdinary != ordinary) { showOrdinary = ordinary; render() }
+                }
+            })
+        }
         if (board.board.codaBoundaries.isNotEmpty()) switches.addView(Switch(this).apply {
+            minimumHeight = dp(48)
             text = "홑받침 경계"
             isChecked = codaMap
             setOnCheckedChangeListener { _, on -> codaMap = on; board.codaMode = on }
         })
+        if (showOrdinary) ordinaryCorrection(board, title, data)
+        else densityCorrection(board, data, title)
         val angleTitle = label("긋기 판정 · 공통", 20f)
         val plotHolder = FrameLayout(this)
-        page.addView(plotHolder, -1, dp(174))
+        page.addView(plotHolder, -1, dp(232))
         val reading = label("", 14f)
         reading.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        val keySamples = data.groupBy { it.key }.mapValues { SentenceCalibration(it.value) }
+        var selectedModel: Pair<String,SwipeAngles>? = null
+        val applyLocal = action("") { selectedModel?.let { (key, candidate) -> saveAngles(key, candidate) } }
+        directionActions(availableConsonants(board.board), keySamples)
         fun drawAngles(key: String?) {
             val angles = if (key == null) current else keyboardPreferences.keyAngles(keyboardProfile, key, hand)
-            val samples = if (key == null) analysis else SentenceCalibration(data.filter { it.key == key })
-            val candidate = if (key == null) angle else null
-            angleTitle.text = "긋기 판정 · ${key ?: "공통"}"
-            reading.text = "긴 선은 모음 경계, 짧은 눈금은 세부 방향입니다. 색 선은 평균, 부채꼴은 편차입니다. 각도를 눌러보세요." +
-                if (candidate != null) " 점선은 추천입니다." else ""
-            val plot = CalibrationPlot(this, angles, candidate, emptyList(), samples::anglesFor)
+            val samples = if (key == null) analysis else keySamples[key] ?: SentenceCalibration(emptyList())
+            val fit = if (key == null) commonFit else samples.fit(angles, AngleDensity.LOCAL_MIN)
+            val candidate = fit?.angles?.takeIf { differs(angles,it) }
+            selectedModel = if (key != null && candidate != null) key to candidate else null
+            applyLocal.visibility = if (selectedModel != null) View.VISIBLE else View.GONE
+            applyLocal.text = "$key 키 측정 각도 적용" + manualResetLabel(manualAngleKey(keyboardProfile, hand))
+            angleTitle.text = "측정 문장 긋기 판정 · ${key ?: "공통"}"
+            reading.text = angleLegend
+            if (key != null) reading.append(if (fit == null) "\n이웃 방향의 위치별 표본이 부족하거나 분포를 구분하기 어렵습니다."
+                else "\n$key 키에서 계산한 경계 ${fit.model.fitted.size}개 · 검증 ${fit.before} → ${fit.after} / ${fit.checked}")
+            val plot = CalibrationPlot(this, angles, candidate, curves = fit?.model?.curves.orEmpty(), observations = samples::anglesFor)
             plot.isClickable = true
             plot.contentDescription = "${key ?: "공통"} 긋기 방향 판정"
-            plot.onProbe = { a ->
+            val overviewCaption = reading.text
+            plot.onOverview = { reading.text = overviewCaption }
+            plot.onProbe = { a, bearing ->
                 val d = angles.classify(a).first
-                fun fmt(v: Double) = String.format(java.util.Locale.KOREA, "%.1f°", SwipeAngles.wrap(v))
+                fun fmt(v: Double) = String.format(java.util.Locale.KOREA, "%.1f°", AngleAxis.near(v, bearing))
                 val values = samples.anglesFor(d)
                 val mean = SwipeCalibration.distributionOf(values)?.let { "평균 ${fmt(it.mean)} · ${values.size}회" } ?: "측정 없음"
-                reading.text = "${fmt(a)} → ${d.arrow} ${d.vowel.take(1)}   ·   ${fmt(angles.end((d.ordinal + 7) % 8))}~${fmt(angles.end(d.ordinal))}   ·   $mean"
+                reading.text = "${fmt(a)} → ${d.arrow} ${d.vowel.take(1)}   ·   ${fmt(angles.end((d.ordinal + 7) % 8))}~${fmt(angles.end(d.ordinal))}   ·   $mean\n${plot.binReading(a,bearing)}"
+                val positions = keySamples.mapNotNull { (letter, sample) ->
+                    val valuesAtKey = sample.anglesFor(d)
+                    val stat = SwipeCalibration.distributionOf(valuesAtKey)
+                    if (valuesAtKey.size < AngleDensity.LOCAL_MIN || stat == null) null else {
+                        val offset = SwipeAngles.wrap(stat.mean - d.ordinal*45 + 180) - 180
+                        offset to "$letter ${fmt(stat.mean)}(${valuesAtKey.size}회)"
+                    }
+                }.sortedBy { it.first }
+                if (positions.size >= 2) reading.append("\n${d.arrow} 키별 평균 양끝 · ${positions.first().second} ~ ${positions.last().second}")
             }
             plotHolder.removeAllViews()
             plotHolder.addView(plot)
         }
         drawAngles(null)
+        allKeys.setOnClickListener {
+            board.clearSelection()
+            probe.text = mapHint()
+            allKeys.visibility = View.GONE
+            measureKey.visibility = View.GONE
+            drawAngles(null)
+        }
         board.contentDescription = "터치 판정 경계. 키를 누르면 일반 입력과 홑받침 판정을 확인합니다."
         board.onProbe = { down, coda ->
-            probe.text = if (down == null) "키 바깥" else if (down.singleOrNull() in consonants)
-                "처음 누른 키 $down · 빈 받침에 탭 $coda" else "기능 키 $down"
-            drawAngles(down?.takeIf { it.singleOrNull() in consonants })
+            val key = board.selectedKey
+            measureKey.visibility = if (key in board.board.adaptive.boxes && key !in board.board.densityCells) View.VISIBLE else View.GONE
+            allKeys.visibility = if (key != null) View.VISIBLE else View.GONE
+            probe.text = if (key == null) mapHint() else buildString {
+                append("표시된 키 $key · 일반 입력 $down")
+                if (down?.singleOrNull() in consonants) append(" · 홑받침 탭 $coda")
+                if (showOrdinary) {
+                    val n = pe.aioo.openmoa.stats.InputStatistics.TOUCH_GRID
+                    val actual = pe.aioo.openmoa.stats.InputStatistics(this@PracticeActivity).touchBins(board.board.touchMapScope, key)
+                    val visibleKey = board.board.keys.first { it.defaultLabel == key }
+                    val measured = LongArray(n*n)
+                    for (c in board.contacts) {
+                        val p = c.physical?.takeIf { it.layout == board.board.layoutId } ?: continue
+                        val rect = board.board.adaptive.boxes[p.key] ?: continue
+                        val x = (rect.l + rect.width*p.x - visibleKey.left)/visibleKey.width
+                        val y = (rect.t + rect.height*p.y - visibleKey.top)/visibleKey.height
+                        if (x >= 0 && x < 1 && y >= 0 && y < 1) measured[(y*n).toInt()*n+(x*n).toInt()]++
+                    }
+                    append("\n평소 ${actual.sum()}타 · 같은 위치의 측정 ${measured.sum()}타")
+                    if (actual.sum() > 0 && measured.sum() > 0) {
+                        fun center(bins: LongArray, horizontal: Boolean) = bins.indices.sumOf { i ->
+                            bins[i] * ((if (horizontal) i % n else i / n) + .5) / n
+                        } / bins.sum()
+                        val dx = ((center(actual,true)-center(measured,true))*100).roundToInt()
+                        val dy = ((center(actual,false)-center(measured,false))*100).roundToInt()
+                        append("\n평소 중심 이동 · ${if (dx >= 0) "오른쪽" else "왼쪽"} ${abs(dx)}% · ${if (dy >= 0) "아래" else "위"} ${abs(dy)}%")
+                    }
+                    return@buildString
+                }
+                val samples = board.selectedContacts()
+                val known = samples.count { it.intended != null }
+                append("\n타점 ${samples.size}회 · 목표 확인 ${known}회")
+                val misses = samples.filter { it.intended != null && it.key != it.intended }
+                if (known > 0) append(" · 다른 키로 판정 ${misses.size}회")
+                if (misses.isNotEmpty()) append(misses.groupingBy { it.key }.eachCount().entries
+                    .sortedByDescending { it.value }.joinToString(", ", " (", ")") { "${it.key ?: "키 밖"} ${it.value}회" })
+                fun rules(name: String, edges: List<ContactBoundary>) {
+                    for (edge in edges.filter { it.donor == key || it.target == key }) {
+                        append("\n$name · ${edge.donor}→${edge.target} ${edge.percent}%")
+                    }
+                }
+                val layout = board.board
+                if (key !in layout.densityCells) {
+                    append(if (layout.activeDensity?.includesFunctions == true && key in layout.adaptive.boxes)
+                        "\n특수키와 이웃 키의 타점으로 계산한 경계" else "\n현재 키 배치의 사각형으로 판정")
+                    return@buildString
+                }
+                if (layout.usingDensity) {
+                    append("\n32×32 밀도 경계")
+                    rules("홑받침 경계", layout.codaBoundaries)
+                    return@buildString
+                }
+                val before = length
+                rules("배치 이동", layout.layers.visible)
+                rules("입력 경계", layout.virtualBoundaries)
+                rules("홑받침 경계", layout.codaBoundaries)
+                if (before == length) append("\n이 키에 적용된 개별 경계 없음")
+            }
+            drawAngles(key?.takeIf { it.singleOrNull() in consonants })
         }
     }
 
-    private fun sentenceCorrections(data: List<SentenceStroke>, contacts: List<KeyContact>) {
+    private fun ordinaryCorrection(preview: ContactBoard, title: TextView, strokes: List<SentenceStroke>) {
+        val board = preview.board
+        val prefs = keyboardPreferences
+        val pref = board.ordinaryPref
+        val active = board.ordinaryMap
+        val stats = pe.aioo.openmoa.stats.InputStatistics(this)
+        val views = board.keys.filter { it.defaultLabel in board.adaptive.boxes && it.visibility == View.VISIBLE }.toList()
+        val boxes = views.associate { it.defaultLabel to pe.aioo.openmoa.stats.KeyBox(it.left, it.top, it.right, it.bottom) }
+        val bins = boxes.keys.associateWith { stats.touchBins(board.touchMapScope, it) }
+        val total = bins.values.sumOf { it.sum() }
+        title.text = if (active == null) "평소 타점 · 현재 판정 경계" else "평소 타점 · 저장한 개인 경계"
+        if (active != null) action("평소 입력 모델 해제 · 기존 판정 복원") {
+            prefs.edit().remove(pref).remove("$pref.previous").apply()
+            render()
+        }
+        val previous = prefs.getString("$pref.previous", null)
+        if (previous != null && active != null) action("직전 평소 입력 모델로 돌아가기") {
+            prefs.edit().putString(pref, previous).remove("$pref.previous").apply()
+            render()
+        }
+        if (total > 0) {
+            val host = page
+            val info = label("평소 타점 ${total}회로 후보 계산 중…", 14f)
+            val compare = action("평소 입력 모델 미리보기") {}.apply { isEnabled = false }
+            val apply = action("${hand.label} · 이 타점 모델 적용") {}.apply { visibility = View.GONE }
+            val cells = board.densityCells
+            // Replay in the same visible coordinate frame as the live dispatcher.
+            data class Probe(val key: String, val x: Float, val y: Float, val current: String, val intended: String, val donor: String, val codaTarget: String?)
+            val probes = preview.contacts.mapNotNull { c ->
+                val p = c.physical?.takeIf { it.layout == board.layoutId } ?: return@mapNotNull null
+                val intended = c.intended?.takeIf { it in boxes } ?: return@mapNotNull null
+                if (intended in cells && c.role != TouchRole.ONSET && !(c.role == TouchRole.SIMPLE_CODA && c.plainCodaTap)) return@mapNotNull null
+                val rect = board.adaptive.boxes[p.key] ?: return@mapNotNull null
+                val x = rect.l + p.x * rect.width
+                val y = rect.t + p.y * rect.height
+                val entry = boxes.entries.firstOrNull { (_, b) -> x >= b.l && x < b.r && y >= b.t && y < b.b } ?: return@mapNotNull null
+                val current = board.resolvedKey(x,y)?.defaultLabel ?: return@mapNotNull null
+                val owner = if (c.role == TouchRole.SIMPLE_CODA) board.codaCandidate(current,x,y) ?: current else current
+                Probe(entry.key,(x-entry.value.l)/entry.value.width,(y-entry.value.t)/entry.value.height,owner,intended, p.key,
+                    if (c.role == TouchRole.SIMPLE_CODA && c.plainCodaTap) board.adaptive.codaTarget(p, board.codaBoundaries) else null)
+            }
+            Thread {
+                val model = DensityMap.fromOrdinary(cells, boxes, bins)
+                val score = pe.aioo.openmoa.stats.TrialCount()
+                if (model != null) for (p in probes) model.keyAt(p.key,p.x,p.y)?.let { key ->
+                    val output = if (key == p.donor) p.codaTarget ?: key else key
+                    score.record(p.current,output,p.intended)
+                }
+                runOnUiThread {
+                    if (page !== host || isFinishing || isDestroyed) return@runOnUiThread
+                    if (model == null) { info.text = "현재 배치에는 후보를 만들 수 없습니다."; compare.visibility = View.GONE; return@runOnUiThread }
+                    info.text = "학습 · 평소 타점 ${total}회 (의도 미확인)\n" + if (score.checked == 0)
+                        "비교할 목표 확인 타점이 없습니다." else "측정 타점 ${score.checked}회 재판정 · 회복 ${score.gained} · 새 오타 ${score.lost}"
+                    val encoded = model.encode()
+                    if (encoded == active?.encode()) {
+                        compare.visibility = View.GONE
+                        info.append("\n이 후보가 이미 저장되어 있습니다.")
+                        return@runOnUiThread
+                    }
+                    var showing = false
+                    compare.isEnabled = true
+                    compare.setOnClickListener {
+                        showing = !showing
+                        preview.preview(if (showing) model else null, showing)
+                        title.text = if (showing) "평소 타점 · 후보 미리보기" else "평소 타점 · 현재 판정 경계"
+                        compare.text = if (showing) "현재 경계와 비교" else "평소 입력 모델 미리보기"
+                        apply.visibility = if (showing) View.VISIBLE else View.GONE
+                    }
+                    apply.setOnClickListener {
+                        val edit = prefs.edit().putString("$pref.previous", active?.encode()).putString(pref, encoded)
+                        if (prefs.calibrationHand() != hand) edit.putString("anglePreset",hand.name)
+                        edit.apply()
+                        render()
+                    }
+                }
+            }.start()
+        }
+        val keys = boxes.keys.filter { it in board.densityCells }
+        fun distribution(angle: Boolean) {
+            val real = LongArray(if (angle) pe.aioo.openmoa.stats.InputStatistics.ANGLE_BINS else pe.aioo.openmoa.stats.InputStatistics.LENGTH_BINS)
+            for (key in keys) stats.gestureBins(board.touchMapScope,key,angle).forEachIndexed { i, n -> real[i] += n }
+            val measured = LongArray(real.size)
+            for (stroke in strokes.filter { it.key in keys }) {
+                val bin = if (angle) stroke.angles.firstOrNull()?.takeIf { it.isFinite() }?.let(pe.aioo.openmoa.stats.InputStatistics::angleBin)
+                    else stroke.distance.takeIf { it.isFinite() && it >= 0 }?.let(pe.aioo.openmoa.stats.InputStatistics::lengthBin)
+                if (bin != null) measured[bin]++
+            }
+            label(if (angle) "첫 긋기 방향" else "터치 시작점에서 최대 거리", 17f)
+            val a = measured.sum()
+            val b = real.sum()
+            val gap = if (minOf(a, b) >= real.size) {
+                val distance = real.indices.sumOf { abs(real[it].toDouble()/b - measured[it].toDouble()/a) } / 2
+                " · 분포 차이 ${(100*distance).roundToInt()}% (같으면 0%)"
+            } else " · 비교 표본 부족"
+            if (angle) {
+                val sampleGroups = Array(SwipeDirection.entries.size) { LongArray(real.size) }
+                val everydayGroups = Array(SwipeDirection.entries.size) { LongArray(real.size) }
+                for (key in keys) {
+                    val limits = prefs.keyAngles(keyboardProfile, key, hand)
+                    for ((bin, count) in stats.gestureBins(board.touchMapScope, key, true).withIndex()) {
+                        val group = limits.classify(bin * pe.aioo.openmoa.view.AngleHistogram.STEP.toDouble()).first
+                        everydayGroups[group.ordinal][bin] += count
+                    }
+                    for (stroke in strokes.filter { it.key == key }) {
+                        val raw = stroke.angles.firstOrNull()?.takeIf { it.isFinite() } ?: continue
+                        val bin = pe.aioo.openmoa.stats.InputStatistics.angleBin(raw)
+                        val group = limits.classify(bin * pe.aioo.openmoa.view.AngleHistogram.STEP.toDouble()).first
+                        sampleGroups[group.ordinal][bin]++
+                    }
+                }
+                label("실선 평소 ${b}회 · 점선 측정 ${a}회$gap", 14f)
+                label("색은 현재 키 경계로 나눈 방향이며, 각 곡선의 면적은 같습니다. 평소 입력의 의도는 알 수 없습니다.", 13f)
+                if (a+b > 0) page.addView(pe.aioo.openmoa.view.OrdinaryAnglePlot(this, sampleGroups, everydayGroups).apply {
+                    contentDescription = SwipeDirection.entries.joinToString(" · ") {
+                        "${it.arrow} 평소 ${everydayGroups[it.ordinal].sum()}회, 측정 ${sampleGroups[it.ordinal].sum()}회"
+                    }
+                }, -1, dp(180))
+                return
+            }
+            label("파랑 측정 ${a}회 · 민트 평소 ${b}회$gap", 14f)
+            if (a+b > 0) page.addView(pe.aioo.openmoa.view.InputDistributionPlot(this,measured,real),
+                -1,dp(72))
+            if (a+b > 0) page.addView(LinearLayout(this).apply {
+                for ((text, align) in listOf("0 dp" to Gravity.LEFT, "${(real.size - 1) * 2} dp 이상" to Gravity.RIGHT)) {
+                    addView(TextView(this@PracticeActivity).apply {
+                        this.text = text
+                        textSize = 13f
+                        gravity = align
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                }
+            })
+        }
+        distribution(true)
+        distribution(false)
+        label("모음을 지운 뒤 다시 그은 입력", 17f)
+        for (vowel in pe.aioo.openmoa.stats.InputStatistics.observedVowels) {
+            val other = pe.aioo.openmoa.stats.InputStatistics.observedVowels.single { it != vowel }
+            val produced = keys.sumOf { stats.vowelEvidence(board.touchMapScope,it,vowel,"recognized") }
+            val retried = keys.sumOf { stats.vowelEvidence(board.touchMapScope,it,vowel,"retyped") }
+            val ieung = stats.vowelEvidence(board.touchMapScope,"ㅇ",vowel,"retyped")
+            label("$vowel 판정 ${produced}회 · 삭제 후 $other 재입력 ${retried}회 (ㅇ 키 ${ieung}회)", 14f)
+        }
+    }
+
+    private fun densityCorrection(preview: ContactBoard, strokes: List<SentenceStroke>, title: TextView) {
+        val board = preview.board
+        val pref = board.densityPref
+        val prefs = keyboardPreferences
+        val host = page
+        if (board.ordinaryMap != null) label("실제 입력에는 평소 입력 모델이 적용되어 있습니다.", 15f)
+        if (board.densityMap != null && board.ordinaryMap == null) {
+            title.text = if (hand == prefs.calibrationHand()) "타점 지도 · 실제 입력에 적용 중" else "타점 지도 · ${hand.label} 저장됨"
+            action("새 경계 해제 · 이전 판정 복원") {
+                prefs.edit().remove(pref).apply()
+                render()
+            }
+        }
+        if (preview.contacts.none { it.physical?.layout == board.layoutId }) {
+            label("문장을 입력하거나 지도에서 특수키를 눌러 타점을 측정할 수 있습니다.",14f)
+            return
+        }
+        val button = action("측정 타점으로 경계 계산") {}
+        val info = label("",14f).apply { visibility = View.GONE }
+        val handLabel = if (hand == prefs.calibrationHand()) hand.label else "${hand.label}으로 전환"
+        val apply = action("$handLabel · 새 경계 적용") {}.apply { visibility = View.GONE }
+        val boxes = board.adaptive.boxes
+        val aliases = board.keys.associate { it.contentDescription?.toString() to it.defaultLabel }
+            .filterKeys { it != null }.mapKeys { it.key!! } + boxes.keys.associateWith { it }
+        val cells = board.densityCells
+        val layout = board.layoutId
+        val adaptive = board.adaptive
+        val codaRules = board.codaBoundaries
+        button.setOnClickListener {
+            button.isEnabled = false
+            button.text = "밀도 지도 계산 중…"
+            Thread {
+                val codas = strokes.mapNotNull { s -> s.appliedCoda?.let { c -> s.contactIndex?.let { it to c } } }.toMap()
+                val trial = DensityMap.replay(cells, layout, preview.contacts, codas, boxes, aliases) { point -> adaptive.codaTarget(point, codaRules) }
+                runOnUiThread {
+                    if (page !== host || isDestroyed || isFinishing) return@runOnUiThread
+                    info.visibility = View.VISIBLE
+                    if (trial == null) {
+                        button.visibility = View.GONE
+                        info.text = "문장을 하나 더 입력하거나, 지도에서 특수키를 골라 타점을 측정하세요."
+                        return@runOnUiThread
+                    }
+                    fun counts(name: String, c: pe.aioo.openmoa.stats.TrialCount) =
+                        "$name ${c.checked}회 · 회복 ${c.gained} · 새 오타 ${c.lost}"
+                    val checked = trial.onset.checked + trial.coda.checked + trial.functions.checked
+                    val gained = trial.onset.gained + trial.coda.gained + trial.functions.gained
+                    val lost = trial.onset.lost + trial.coda.lost + trial.functions.lost
+                    info.text = if (checked == 0) "지정 키 측정으로 계산 · 문장 검증 전" else "별도 문장 ${checked}타 재판정 · 오타 ${gained}개 회복 · 새 오타 ${lost}개"
+                    if (reportDetails) info.append("\n" + counts("초성",trial.onset) + "\n" + counts("홑받침",trial.coda) + "\n" + counts("특수키",trial.functions))
+                    var showing = false
+                    button.isEnabled = true
+                    button.text = "측정 경계 미리보기"
+                    button.setOnClickListener {
+                        showing = !showing
+                        preview.preview(if (showing) trial.map else null)
+                        title.text = if (showing) "타점 지도 · 미리보기 (미적용)" else "타점 지도 · 현재 경계"
+                        button.text = if (showing) "현재 경계 보기" else "측정 경계 미리보기"
+                    }
+                    if (board.ordinaryMap == null && board.densityMap?.encode() == trial.map.encode()) {
+                        button.visibility = View.GONE
+                        info.append("\n계산한 지도가 이미 적용되어 있습니다.")
+                        return@runOnUiThread
+                    }
+                    apply.visibility = View.VISIBLE
+                    apply.setOnClickListener {
+                        val edit = prefs.edit()
+                        if (prefs.calibrationHand() != hand) edit.putString("anglePreset",hand.name)
+                        edit.remove(board.ordinaryPref).remove("${board.ordinaryPref}.previous").putString(pref, trial.map.encode()).apply()
+                        render()
+                    }
+                }
+            }.start()
+        }
+        button.performClick()
+    }
+
+    private fun sentenceCorrections(data: List<SentenceStroke>, rawContacts: List<KeyContact>) {
         val prefs = keyboardPreferences
         val scope = "$keyboardProfile.$hand"
         val angleKey = "calibrated.$scope.*"
         val lengthKey = "distance.$scope.*"
         val touchKey = "touchBoundary.$scope"
-        val board = ContactBoard(this, keyboardProfile, hand, contacts)
+        val board = ContactBoard(this, keyboardProfile, hand, rawContacts)
+        val contacts = board.contacts
         val analysis = SentenceCalibration(data,
             useAngle = { !prefs.contains("calibrated.$scope.$it") },
             useLength = { !prefs.contains("distance.$scope.$it") })
         val current = prefs.keyAngles(keyboardProfile, "*", hand)
-        val angleFit = analysis.fit(current)
-        val angle = angleFit?.takeIf { it.recommend }?.angles
+        val trial = measurements
+        val baseline = current.sectorEdges().joinToString(",")
+        val excluded = consonants.map(Char::toString).filter { prefs.contains("calibrated.$scope.$it") }.toSet()
+        val frozen = trial.shadowEnds != null && trial.shadowBaseline == baseline &&
+            trial.trainingCount in 0..data.size && trial.excludedAngleKeys == excluded
+        val trainingCount = if (frozen) trial.trainingCount else data.size
+        val training = if (trainingCount == data.size) analysis else
+            SentenceCalibration(data.take(trainingCount), useAngle = { it !in excluded })
+        val angleFit = training.fit(current)
+        val angle = angleFit?.angles?.takeIf { differs(current, it) }
+        val ends = angle?.encodedEnds()
+        if (!frozen && (ends != null || trial.shadowEnds != null)) {
+            trial.setAngleTrial(baseline, ends, trainingCount, excluded)
+            pe.aioo.openmoa.stats.InputStatistics(this).resetAngleComparison(scope)
+        }
         val currentLength = keyDistanceDp(keyboardProfile, "*", hand).roundToInt()
         val length = analysis.length()
         val savedBoundary = ContactBoundary.read(prefs, scope)
         val automatic = board.board.layers
-        val hasAutomatic = automatic.visible.isNotEmpty() || automatic.virtual.isNotEmpty() || board.board.codaBoundaries.isNotEmpty()
+        val hasAutomatic = board.board.usingDensity || automatic.visible.isNotEmpty() || automatic.virtual.isNotEmpty() || board.board.codaBoundaries.isNotEmpty()
         val commonContacts = contacts.filter { it.role == null || it.role == TouchRole.ONSET }
         val recovered = if (!hasAutomatic && savedBoundary == null && !prefs.contains("touchGrid.$scope")) ContactBoundary.recommend(commonContacts, board.board::supports) else null
         val gridKey = "touchGrid.$scope"
@@ -942,10 +1517,57 @@ class PracticeActivity : KeyboardSettingsScreen() {
             }
             return if (proposed && stored) "$state · 새 추천 있음" else state
         }
-        decisionMaps(board, current, angle, analysis, data)
+        val touchState = status(hasTouch, boundary != null || grid != null,
+            board.board.boundaryAdjusted || board.board.codaBoundaries.isNotEmpty())
+        val appliedEdge = board.board.virtualBoundaries.singleOrNull()
+        val touch = when {
+            board.board.ordinaryMap != null -> "평소 입력 모델"
+            board.board.usingDensity -> if (board.board.activeDensity?.includesFunctions == true) "자음·특수키" else "자음 밀도 지도"
+            appliedEdge != null -> "${appliedEdge.donor}→${appliedEdge.target} ${appliedEdge.percent}%"
+            savedGrid != null -> "격자"
+            board.board.codaBoundaries.isNotEmpty() -> "홑받침"
+            hasAutomatic -> "자동 경계"
+            else -> ""
+        }
+        label("타점 보정   $touchState" + if (touch.isEmpty()) "" else " · $touch", 18f)
+        val angleOverride = prefs.contains(manualAngleKey(keyboardProfile,hand))
+        val lengthOverride = prefs.contains(manualLengthKey(keyboardProfile,hand))
+        val manualAngles = active && prefs.anglePreset() == AnglePreset.CUSTOM && !prefs.contains(angleKey)
+        val angleStatus = if (angleOverride) (if (active) "수동 적용 중" else "수동 설정 저장됨") else if (manualAngles && keyAngles.isEmpty())
+            "직접 설정 적용 중" + if (angle != null) " · 문장 추천 있음" else ""
+            else status(prefs.contains(angleKey) || keyAngles.isNotEmpty(), angle != null).replace("추천", "후보")
+        label("긋기 각도 보정   $angleStatus", 18f)
+        if (angleFit?.checked == 0) label("측정 각도 계산됨 · 검증 전", 14f)
+        else if (angleFit != null) label("검증 ${angleFit.checked}구간 · 현재 ${angleFit.before}개 → 후보 ${angleFit.after}개 일치" +
+            if (angleFit.recommend && angleFit.before == angleFit.after) " · 경계 여유 +${angleFit.marginGain.roundToInt()}°" else "", 14f)
+        val paired = data.drop(trainingCount).filter { it.shadowVowel != null && it.sameKey && it.expectedTap == false }
+        if (paired.isNotEmpty()) {
+            val recoveredVowels = paired.count { !it.matches && it.shadowVowel == it.intendedVowel }
+            val lostVowels = paired.count { it.matches && it.shadowVowel != it.intendedVowel }
+            val effect = when {
+                recoveredVowels > lostVowels -> "후보에서 오타 감소"
+                recoveredVowels < lostVowels -> "현재 각도에서 오타가 더 적음"
+                else -> "오타 수 동일"
+            }
+            label("후속 문장 모음 ${paired.size}회 · $effect\n회복 ${recoveredVowels}회 · 새 오타 ${lostVowels}회", 14f)
+        } else if (angle != null) label("후보 비교 중 · 다음 측정 문장부터 최종 모음을 비교합니다.", 14f)
+        if (angle != null) applyAngleAction("*", angle)
+        undoAngleAction("*")
+        if (reportDetails && angle != null && data.size > trainingCount) action("최신 측정으로 후보 다시 만들기") {
+            trial.setAngleTrial(null, null, -1, emptySet())
+            pe.aioo.openmoa.stats.InputStatistics(this).resetAngleComparison(scope)
+            render()
+        }
+        if (prefs.contains(angleKey)) action("공통 각도 보정 해제") {
+            prefs.edit().remove(angleKey).remove("$angleKey.applied").remove("$angleKey.previous").remove("$angleKey.previousHand").apply()
+            render()
+        }
+        label("공통 긋기 길이 · ${currentLength} dp · " + (if (lengthOverride) "수동" else if (prefs.contains(lengthKey)) "측정값" else "기본 설정") +
+            (proposedLength?.let { " → 추천 ${it} dp" } ?: " 유지"), 15f)
+        decisionMaps(board, current, angleFit, analysis, data)
         action(if (reportDetails) "보정 상세 접기" else "보정 상세 보기") { reportDetails = !reportDetails; render() }
-        label("타점 보정   ${status(hasTouch, boundary != null || grid != null, board.board.boundaryAdjusted || board.board.codaBoundaries.isNotEmpty())}", 18f)
         if (reportDetails || boundary != null || grid != null) label(when {
+            board.board.usingDensity -> "저장한 타점 지도"
             shift != null -> "격자 이동 · 키 한 칸 기준 가로 ${shift.x}% · 세로 ${shift.y}%"
             rule != null -> "${rule.donor} 쪽으로 ${rule.target} 키의 터치 판정 범위를 ${rule.percent}% 확장" +
                 (recovered?.let { " · 검증 오타 ${it.recovered}회 회복" } ?: local?.let { " · 검증 타점 ${it.checked}회, 경계 여유 +${it.marginGain}%" } ?: "")
@@ -953,7 +1575,20 @@ class PracticeActivity : KeyboardSettingsScreen() {
             known == 0 -> "목표와 연결된 터치를 모으는 중입니다."
             else -> "목표 키 밖 ${missed}회 / ${known}회 · ${gridAssessment?.reason.orEmpty()}"
         }, 14f)
-        adaptiveReport(board.board,contacts)
+        if (reportDetails) {
+            val collecting = prefs.getBoolean("statistics", false)
+            label("평소 입력 통계 · " + if (collecting) "켜짐" else "꺼짐", 17f)
+            val counts = pe.aioo.openmoa.stats.InputStatistics(this).codaCounts(board.board.touchMapScope)
+            if (counts.isNotEmpty()) {
+                label("평소 홑받침 · 조합 ${counts["formed"].orEmpty().values.sum()}회 · 확정 ${counts["resolved"].orEmpty().values.sum()}회", 15f)
+                val changes = counts["retyped"].orEmpty().entries.sortedByDescending { it.value }.take(5)
+                if (changes.isNotEmpty()) label("삭제 후 재입력 · " + changes.joinToString(" · ") { "${it.key} ${it.value}회" }, 14f)
+            }
+            val (compared, changed) = pe.aioo.openmoa.stats.InputStatistics(this).angleComparison(scope)
+            if (angle != null && (compared > 0 || collecting)) label("평소 긋기 · 이 후보로 ${compared}회 비교 · 후보 모음이 다른 입력 ${changed}회", 14f)
+            label("일반 앱에서도 적용한 키 경계로 판정합니다. 통계를 켜면 자음 경계 터치와 삭제 후 재입력 횟수를 집계합니다. 측정 문장과 평소 입력에서 각각 후보 지도를 볼 수 있습니다.", 14f)
+        }
+        if (reportDetails || challengeEdge != null) adaptiveReport(board.board,contacts)
         if (reportDetails) action("확률 타점 판정 비교") {
             val applied = data.mapNotNull { s -> s.contactIndex?.let { id -> s.appliedCoda?.let { id to it } } }.toMap()
             val trial = board.board.adaptive.spatialTrial(contacts, board.board.layoutId, applied)
@@ -965,39 +1600,22 @@ class PracticeActivity : KeyboardSettingsScreen() {
                     append("\n\n$name ${count.checked}회\n")
                     append("기존 오타 ${count.originalErrors}회 · 살린 오타 ${count.gained}회 · 새 오타 ${count.lost}회")
                 }
-                for (key in listOf("ㄴ", "ㅌ")) {
-                    val count = trial.codaByTarget[key]
-                    append("\n\n받침 $key · ")
-                    append(if (count == null) "비교 표본 없음" else "${count.checked}회 중 오타 회복 ${count.gained}회 · 새 오타 ${count.lost}회")
+                for ((key, count) in trial.codaByTarget.entries.sortedByDescending { it.value.originalErrors }) {
+                    append("\n받침 $key · 비교 ${count.checked}회 · 기존 오타 ${count.originalErrors}회 · 회복 ${count.gained}회 · 새 오타 ${count.lost}회")
                 }
             }
             AlertDialog.Builder(this).setTitle("확률 타점 판정 비교").setMessage(message)
                 .setPositiveButton("닫기", null).show()
         }
-        val manualAngles = active && prefs.anglePreset() == AnglePreset.CUSTOM && !prefs.contains(angleKey)
-        val angleStatus = if (manualAngles && keyAngles.isEmpty())
-            "직접 설정 적용 중" + if (angle != null) " · 문장 추천 있음" else ""
-            else status(prefs.contains(angleKey) || keyAngles.isNotEmpty(), angle != null)
-        label("긋기 각도 보정   $angleStatus", 18f)
-        label(if (angleFit == null) "방향별 반복 입력을 모으는 중입니다." else
-            "검증 ${angleFit.checked}구간 · 현재 ${angleFit.before}개 → 후보 ${angleFit.after}개 일치" +
-                when {
-                    !angleFit.recommend -> " · 현재 각도 유지"
-                    angleFit.after == angleFit.before -> " · 경계 여유 +${angleFit.marginGain.roundToInt()}°"
-                    else -> ""
-                }, 14f)
-        if (keyAngles.isNotEmpty()) label("개별 각도 설정 우선 · ${keyAngles.joinToString(" ")}", 14f)
-        label("긋기 길이 보정   ${status(prefs.contains(lengthKey) || keyLengths.isNotEmpty(), proposedLength != null)}", 18f)
-        label("현재 ${currentLength} dp" + (proposedLength?.let { " → 추천 ${it} dp" } ?: "") +
-            " · 받침 탭 ${analysis.taps.size}회, 모음 긋기 ${analysis.swipes.size}회", 14f)
-        if (keyLengths.isNotEmpty()) label("개별 길이 설정 우선 · ${keyLengths.joinToString(" ")}", 14f)
-        if (angle != null || proposedLength != null || boundary != null || grid != null) {
-            val names = listOfNotNull(angle?.let { "각도" }, proposedLength?.let { "길이" }, boundary?.let { "터치 경계" }, grid?.let { "격자" })
-            action("${hand.label}에 적용 · ${names.joinToString(" · ")}") {
+        if (!angleOverride && keyAngles.isNotEmpty()) label("개별 각도 설정 우선 · ${keyAngles.joinToString(" ")}", 14f)
+        if (reportDetails) label("받침 탭 ${analysis.taps.size}회, 모음 긋기 ${analysis.swipes.size}회", 14f)
+        if (!lengthOverride && keyLengths.isNotEmpty()) label("개별 길이 설정 우선 · ${keyLengths.joinToString(" ")}", 14f)
+        if (proposedLength != null || boundary != null || grid != null) {
+            val names = listOfNotNull(proposedLength?.let { "길이" }, boundary?.let { "터치 경계" }, grid?.let { "격자" })
+            action("${hand.label}에 적용 · ${names.joinToString(" · ")}" + if (proposedLength != null) manualResetLabel(manualLengthKey(keyboardProfile,hand)) else "") {
                 val edit = prefs.edit()
                 if (!active) edit.putString("anglePreset", hand.name)
-                angle?.let { a -> edit.putString(angleKey, a.directions.indices.joinToString(",") { a.end(it).toString() }) }
-                proposedLength?.let { edit.putInt(lengthKey, it) }
+                proposedLength?.let { edit.remove(manualLengthKey(keyboardProfile,hand)).putInt(lengthKey, it) }
                 grid?.let { edit.putString(gridKey, "${it.x},${it.y}") }
                 boundary?.let { edit.putString(touchKey, it.encode()) }
                 edit.apply()
@@ -1007,10 +1625,11 @@ class PracticeActivity : KeyboardSettingsScreen() {
         }
         if (!active && (hasTouch || prefs.contains(angleKey) || prefs.contains(lengthKey) || keyAngles.isNotEmpty() || keyLengths.isNotEmpty()))
             action("${hand.label} 보정으로 전환") { prefs.edit().putString("anglePreset", hand.name).apply(); render() }
-        if (hasTouch || prefs.contains(angleKey) || prefs.contains(lengthKey)) {
+        if (reportDetails && (hasTouch || prefs.contains(angleKey) || prefs.contains(lengthKey))) {
             action("이 손의 공통 문장 보정 해제") {
                 confirmReset("문장 측정 기록을 유지하고 전체 자판의 각도·길이·터치 경계·격자를 기본값으로 되돌립니다.", "보정 해제") {
                     val edit = prefs.edit().remove(angleKey).remove(lengthKey).remove(touchKey).remove(gridKey)
+                    edit.remove(board.board.densityPref).remove(board.board.ordinaryPref).remove("${board.board.ordinaryPref}.previous")
                     if (hasAutomatic) edit.putBoolean("adaptiveEnabled.$scope",false)
                     edit.apply()
                     render()
@@ -1057,10 +1676,18 @@ class PracticeActivity : KeyboardSettingsScreen() {
     private fun sentenceReport() {
         val data = measurements.read()
         val contacts = measurements.contacts()
-        label("문장 입력 측정 결과", 25f)
+        label(if (intent.getBooleanExtra("showResult", false)) "입력 보정 상태" else "문장 입력 측정 결과", 25f)
         val display = if (keyboardProfile == "wide") "펼친 화면" else "커버 · 일반 화면"
         label("$display · ${hand.label} · 누적 ${data.size}회", 17f)
-        action("문장 계속 입력") {
+        if (reportDetails) action("이 손의 측정 데이터 저장 · JSON") {
+            exportProfile = keyboardProfile
+            exportHand = hand
+            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/json").putExtra(Intent.EXTRA_TITLE, "hanhoek-${keyboardProfile}-${hand.name}.json"),
+                EXPORT_MEASUREMENT)
+        }
+        sentenceCorrections(data, contacts)
+        action("측정 문장 더 입력 (선택)") {
             challengeEdge = null
             if (challenge != null) {
                 challenge = null
@@ -1069,18 +1696,11 @@ class PracticeActivity : KeyboardSettingsScreen() {
             result = false
             navigate(Screen.TEXT)
         }
-        if (reportDetails && (data.isNotEmpty() || contacts.isNotEmpty())) action("이 손의 측정 데이터 저장 · JSON") {
-            exportProfile = keyboardProfile
-            exportHand = hand
-            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("application/json").putExtra(Intent.EXTRA_TITLE, "hanhoek-${keyboardProfile}-${hand.name}.json"),
-                EXPORT_MEASUREMENT)
-        }
-        sentenceCorrections(data, contacts)
         if (data.isEmpty() && contacts.isEmpty()) {
             label("한획 키보드로 제시문을 입력하면 실제 각도가 여기에 쌓입니다.", 16f)
             return
         }
+        if (!reportDetails) return
         label("지우기 ${measurements.deletes}회 · 같은 목표 재입력 ${data.count { it.retried }}회", 15f)
         action(if (keyDetails) "키별 분석 접기" else "키별 터치와 각도 자세히 보기") { keyDetails = !keyDetails; render() }
         if (!keyDetails) return
@@ -1102,7 +1722,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
             }
         }
         if (key.singleOrNull() in consonants) {
-            val source = if (keyboardPreferences.contains("calibrated.${series(hand,key)}")) "키별 보정" else "공통 설정"
+            val source = if (keyboardPreferences.contains(manualAngleKey(keyboardProfile,hand))) "수동 설정" else if (keyboardPreferences.contains("calibrated.${series(hand,key)}")) "키별 보정" else "공통 설정"
             label("$key · ${hand.label} · 각도 $source · 길이 ${keyDistanceDp(keyboardProfile,key,hand).roundToInt()} dp", 15f)
         }
         val actual = contacts.count { it.key == key }
@@ -1119,32 +1739,23 @@ class PracticeActivity : KeyboardSettingsScreen() {
         if (strokes.isEmpty()) return
         val segments = mutableMapOf<SwipeDirection, MutableList<Double>>()
         val unknown = mutableListOf<Double>()
-        val releases = strokes.map { stroke ->
-            val byDirection = mutableMapOf<SwipeDirection, MutableList<Double>>()
-            for ((direction, angle) in stroke.segmentTargets().zip(stroke.angles)) {
-                if (direction == null) unknown.add(angle)
-                else {
-                    segments.getOrPut(direction) { mutableListOf() }.add(angle)
-                    byDirection.getOrPut(direction) { mutableListOf() }.add(angle)
-                }
-            }
-            byDirection.mapNotNull { (d, values) -> SwipeCalibration.distributionOf(values)?.let { d to it.mean } }.toMap()
+        for (stroke in strokes) for ((direction, angle) in stroke.segmentTargets().zip(stroke.angles)) {
+            if (direction == null) unknown.add(angle) else segments.getOrPut(direction) { mutableListOf() }.add(angle)
         }
         val current = keyboardPreferences.keyAngles(keyboardProfile, key, hand)
-        val balanced = SwipeCalibration.balancedStrokes(releases)
-        val proposed = balanced?.recommendation()
+        val localFit = SentenceCalibration(strokes).fit(current, AngleDensity.LOCAL_MIN)
+        val proposed = localFit?.angles
         label("전체 긋기 각도", 20f)
         val matched = segments.values.sumOf { it.size }
         label("목표 방향 연결 ${matched}구간 · 미확정 ${unknown.size}구간", 15f)
-        page.addView(CalibrationPlot(this, current, proposed, unknown) { segments[it].orEmpty() }, -1, dp(200))
-        label("점은 구간별 각도이고 회색은 목표 미확정입니다. 색 선은 평균이고 부채꼴은 편차입니다.", 14f)
-        if (balanced != null && proposed != null) {
-            val before = balanced.checkScore(current)
-            val after = balanced.checkScore(proposed)
-            val checks = 8 * (SwipeCalibration.ROUNDS - SwipeCalibration.TRAIN)
+        page.addView(CalibrationPlot(this, current, proposed, localFit?.model?.curves.orEmpty()) { segments[it].orEmpty() }, -1, dp(200))
+        label(angleLegend, 14f)
+        if (localFit != null && proposed != null) {
+            val before = localFit.before
+            val after = localFit.after
+            val checks = localFit.checked
             label("검증용 ${checks}획 · 현재 $before / $checks · 추천 $after / $checks", 16f)
-            if (after > before) applyAngleAction(key, proposed)
-            else label("현재 설정을 유지해도 좋습니다.", 15f)
+            if (differs(current, proposed)) applyAngleAction(key, proposed)
         } else label("방향별 분포가 충분히 쌓이면 현재 경계와 추천 경계를 비교합니다.", 15f)
         undoAngleAction(key)
         action(if (details) "세부 기록 접기" else "방향별 수치와 입력 기록") { details = !details; render() }
@@ -1171,7 +1782,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
         action("${hand.label} · 이 화면의 문장 기록 초기화") { resetCurrent() }
     }
 
-    private class TypoInk : ForegroundColorSpan(0xffff938c.toInt())
+    private class TypoInk(color: Int) : ForegroundColorSpan(color)
 
     private fun finishInput(view: View) {
         result = true

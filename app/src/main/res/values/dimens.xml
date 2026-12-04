@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="keyboard_legacy_padding">4dp</dimen>
+    <dimen name="keyboard_frame_side">2dp</dimen>
+    <dimen name="keyboard_frame_top">3dp</dimen>
+    <dimen name="keyboard_frame_bottom">7dp</dimen>
+</resources>

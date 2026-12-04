@@ -1,0 +1,137 @@
+package pe.aioo.openmoa
+
+import android.content.res.Configuration
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.inspector.WindowInspector
+import androidx.core.view.allViews
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import pe.aioo.openmoa.config.BoardPosition
+import pe.aioo.openmoa.config.keyboardContext
+import pe.aioo.openmoa.config.keyboardPreferences
+import pe.aioo.openmoa.view.KeyboardFrameLayout
+import pe.aioo.openmoa.view.keyboardview.NumberView
+import pe.aioo.openmoa.view.keyboardview.OpenMoaView
+import pe.aioo.openmoa.view.keyboardview.qwerty.QuertyView
+import pe.aioo.openmoa.view.message.StringKeyMessage
+
+class KeyboardFeedbackTest {
+    @Test fun numberPadMatchesWideKoreanPlacement() {
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        instrument.runOnMainSync {
+            val context = instrument.targetContext
+            val wide = Configuration(context.resources.configuration).apply { smallestScreenWidthDp = 600 }
+            val ctx = keyboardContext(context.createConfigurationContext(wide))
+            val prefs = ctx.keyboardPreferences
+            val position = "position.wide.ko"
+            val width = "boardWidth.wide.ko"
+            val margin = "boardMargin.wide.ko"
+            val previous = prefs.all
+            try {
+                prefs.edit().putInt(width, 45).putInt(margin, 8).apply()
+                for ((alignment, expectedLeft) in listOf(BoardPosition.LEFT to 80,
+                    BoardPosition.CENTER to 275, BoardPosition.RIGHT to 470)) {
+                    prefs.edit().putString(position, alignment.name).apply()
+                    val pad = NumberView(ctx)
+                    pad.measure(View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY))
+                    pad.layout(0, 0, 1000, 360)
+                    val grid = pad.findViewById<View>(R.id.constraintLayout)
+                    assertEquals(alignment.name, expectedLeft, grid.left)
+                    assertEquals(alignment.name, 450, grid.width)
+                }
+            } finally {
+                prefs.edit().apply {
+                    (previous[position] as? String)?.let { putString(position, it) } ?: remove(position)
+                    for (key in listOf(width, margin)) {
+                        (previous[key] as? Int)?.let { putInt(key, it) } ?: remove(key)
+                    }
+                }.apply()
+            }
+        }
+    }
+
+    @Test fun previewsShowOnPressAndLingerAfterRelease() {
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        val prefs = instrument.targetContext.keyboardPreferences
+        val setting = "gesturePreview"
+        val previous = prefs.all[setting] as? Boolean
+        prefs.edit().putBoolean(setting, true).apply()
+        try {
+            ActivityScenario.launch(SettingsActivity::class.java).use { activity ->
+                val messages = mutableListOf<String>()
+                lateinit var frame: KeyboardFrameLayout
+                var downTime = 0L
+                fun View.touch(action: Int, x: Float = width / 2f) {
+                    val now = SystemClock.uptimeMillis()
+                    if (action == MotionEvent.ACTION_DOWN) downTime = now
+                    val event = MotionEvent.obtain(downTime, now, action, x, height / 2f, 0)
+                    dispatchTouchEvent(event)
+                    event.recycle()
+                }
+                fun visible(key: View, label: String) = WindowInspector.getGlobalWindowViews()
+                    .filter { it !== key.rootView }
+                    .any { root -> root.allViews.any { (it as? android.widget.TextView)?.text?.toString() == label } }
+
+                activity.onActivity {
+                    frame = KeyboardFrameLayout(it)
+                    frame.onKeyMessage = { key -> (key as? StringKeyMessage)?.let { messages.add(it.key) } }
+                    it.setContentView(frame)
+                    frame.setKeyboardView(QuertyView(keyboardContext(it)))
+                }
+                instrument.waitForIdleSync()
+                activity.onActivity {
+                    val q = frame.findViewById<View>(R.id.qKey)
+                    val w = frame.findViewById<View>(R.id.wKey)
+                    q.touch(MotionEvent.ACTION_DOWN)
+                    assertTrue("letter should preview on down", visible(q, "q"))
+                    q.touch(MotionEvent.ACTION_UP)
+                    assertTrue("letter should still preview after release", visible(q, "q"))
+                    w.touch(MotionEvent.ACTION_DOWN)
+                    assertTrue(visible(w, "w"))
+                    assertFalse(visible(q, "q"))
+                }
+                SystemClock.sleep(250)
+                activity.onActivity {
+                    val w = frame.findViewById<View>(R.id.wKey)
+                    assertTrue("earlier release should not hide the next press", visible(w, "w"))
+                    w.touch(MotionEvent.ACTION_CANCEL)
+                    assertFalse(visible(w, "w"))
+                    frame.setKeyboardView(NumberView(keyboardContext(it)))
+                }
+                instrument.waitForIdleSync()
+                activity.onActivity {
+                    val one = frame.findViewById<View>(R.id.oneKey)
+                    one.touch(MotionEvent.ACTION_DOWN)
+                    assertTrue(visible(one, "1"))
+                    one.touch(MotionEvent.ACTION_UP)
+                    assertTrue(visible(one, "1"))
+                    assertEquals(listOf("q", "1"), messages)
+                }
+                SystemClock.sleep(250)
+                activity.onActivity {
+                    val one = frame.findViewById<View>(R.id.oneKey)
+                    assertFalse("number preview should expire", visible(one, "1"))
+                    frame.setKeyboardView(OpenMoaView(keyboardContext(it)))
+                }
+                instrument.waitForIdleSync()
+                activity.onActivity {
+                    val key = frame.findViewById<View>(R.id.giyeokKey)
+                    key.touch(MotionEvent.ACTION_DOWN)
+                    key.touch(MotionEvent.ACTION_UP, key.width / 2f + 60 * key.resources.displayMetrics.density)
+                    assertTrue("a fast swipe should preview the final Hangul syllable", visible(key, "가"))
+                }
+            }
+        } finally {
+            prefs.edit().apply {
+                if (previous == null) remove(setting) else putBoolean(setting, previous)
+            }.apply()
+        }
+    }
+}

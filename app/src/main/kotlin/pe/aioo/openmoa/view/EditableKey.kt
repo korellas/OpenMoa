@@ -11,6 +11,7 @@ import android.graphics.drawable.StateListDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.util.AttributeSet
+import android.view.inputmethod.EditorInfo
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -29,8 +30,8 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
     private lateinit var board: KeyLayout
     private val prefs = context.keyboardPreferences
     private val density = resources.displayMetrics.density
-    private val defaultFont = TypedValue.deriveDimension(TypedValue.COMPLEX_UNIT_SP, textSize, resources.displayMetrics).roundToInt()
-    private val hintTextPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 9f, resources.displayMetrics)
+    private val defaultFont = (textSize / density).roundToInt()
+    private val hintTextPx = 10f * density
     private val hintPaint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = hintTextPx
         textAlign = Paint.Align.RIGHT
@@ -41,15 +42,18 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
     private var holdPopup: HoldPopup? = null
     private var movedAfterHold = false
     val defaultHold: String?
-    private val symbol = when (id) {
+    private var symbol = when (id) {
         R.id.tildeKey -> R.drawable.ic_copy
         R.id.caretKey -> R.drawable.ic_clipboard
         R.id.asteriskKey -> R.drawable.ic_adjust
         R.id.backspaceKey -> R.drawable.ic_erase
+        R.id.shiftKey -> R.drawable.ic_shift
+        R.id.enterKey -> R.drawable.ic_enter
         else -> 0
     }.let { if (it == 0) null else context.getDrawable(it)?.mutate() }
     private var tapLabel: String? = null
     private var holdLabel: String? = null
+    private var holdCaption: String? = null
     private var down: MotionEvent? = null
     private var originX = 0f
     private var originY = 0f
@@ -59,10 +63,17 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
     private var forwarded = false
     private var consumedHold = false
     var editing = false
+    internal var previewsTap = false
     val keyId get() = "${board.tag}.${resources.getResourceEntryName(id)}"
     internal val boardProfile get() = board.profile
-    val geometryPrefix get() = "${board.profile}.$keyId."
-    val defaultLabel get() = text.toString()
+    internal val geometryId get() = when (id) {
+        R.id.nextKey -> R.id.shiftKey
+        R.id.arrowKey -> R.id.commaQuestionDotExclamationKey
+        else -> id
+    }
+    val geometryPrefix get() = "${board.profile}.${board.geometryLanguage}.${resources.getResourceEntryName(geometryId)}."
+    // The editor action changes the enter key's caption, but its touch tile stays the same.
+    val defaultLabel get() = if (id == R.id.enterKey) resources.getString(R.string.key_enter) else text.toString()
     val hasAssignment get() = tapLabel != null || holdLabel != null
 
     init {
@@ -72,19 +83,22 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
         val function = values.getBoolean(R.styleable.EditableKey_functionKey, false)
         values.recycle()
         val base = MaterialColors.getColor(context, R.attr.keyBackground, 0)
-        val normal = if (function) MaterialColors.getColor(context, R.attr.functionKeyBackground, base) else base
+        val isLetter = text.singleOrNull()?.let { it in "ㅃㅉㄸㄲㅆ" } == true
+        val normal = if (id == R.id.enterKey) MaterialColors.getColor(context, R.attr.enterSurface,
+            if (function) MaterialColors.getColor(context, R.attr.functionKeyBackground, base) else base)
+        else if (function && !isLetter) MaterialColors.getColor(context, R.attr.functionKeyBackground, base) else base
         fun face(color: Int) = InsetDrawable(GradientDrawable().apply {
             setColor(color)
-            cornerRadius = 5 * density
-        }, (4.3f * density).roundToInt(), (2.9f * density).roundToInt(),
-            (4.3f * density).roundToInt(), (2.9f * density).roundToInt())
+            cornerRadius = 8 * density
+        }, (3f * density).roundToInt(), (2.9f * density).roundToInt(),
+            (3f * density).roundToInt(), (2.9f * density).roundToInt())
         background = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), face(MaterialColors.getColor(context, R.attr.keyBackgroundPressed, normal)))
             addState(intArrayOf(), face(normal))
         }
         includeFontPadding = false
         setPadding(0, 0, 0, 0)
-        typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        typeface = context.keyTypeface
         paint.isFakeBoldText = false
         gravity = Gravity.CENTER
         maxLines = 1
@@ -98,16 +112,23 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
     }
 
     fun dimension(field: KeyDimension): Int = prefs.getInt(geometryPrefix + field.name,
-        if (field == KeyDimension.FONT && board.tag == "ko" && defaultFont == 20) 23
-        else if (field == KeyDimension.FONT) defaultFont else field.initial)
+        if (field != KeyDimension.FONT) field.initial else when {
+            id == R.id.spaceKey || id == R.id.splitSpaceKey -> 12
+            text.toString() in listOf("ㅃ","ㅉ","ㄸ","ㄲ","ㅆ") || text.singleOrNull()?.isDigit() == true -> 18
+            id == R.id.araeaKey -> 30
+            board.tag == "ko" && (text.singleOrNull()?.let { it in 'ㄱ'..'ㅎ' } == true || id == R.id.iKey || id == R.id.euKey) -> 22
+            defaultFont < 16 || (id == R.id.enterKey && text.toString() != defaultLabel && assignmentLabel("tap") == null) -> 15
+            else -> defaultFont
+        })
 
     private fun functionFor(press: String): String? {
+        if (board.isSymbolBoard) return null
         val prefix = "$keyId.$press"
         if (prefs.contains("$prefix.text")) return null
         return prefs.getString("$prefix.function",
             if (press == "hold") when (id) {
                 R.id.emojiKey -> SpecialKey.EMOJI.name
-                R.id.caretKey -> SpecialKey.PASTE.name
+                R.id.caretKey -> SpecialKey.CLIPBOARD.name
                 R.id.pieupKey -> SpecialKey.IMGBB.name
                 R.id.spaceKey, R.id.splitSpaceKey -> SpecialKey.CLIPBOARD.name
                 else -> null
@@ -120,15 +141,40 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
         return prefs.getString("$keyId.$press.text", if (press == "hold") defaultHold else null)
     }
 
+    fun setEditorAction(action: Int) {
+        val (caption, icon) = when (action) {
+            EditorInfo.IME_ACTION_SEARCH -> "검색" to R.drawable.ic_action_search
+            EditorInfo.IME_ACTION_GO -> "이동" to R.drawable.ic_action_go
+            EditorInfo.IME_ACTION_NEXT -> "다음" to null
+            EditorInfo.IME_ACTION_SEND -> "전송" to null
+            EditorInfo.IME_ACTION_DONE -> "완료" to null
+            else -> defaultLabel to R.drawable.ic_enter
+        }
+        text = caption
+        symbol = icon?.let { context.getDrawable(it)?.mutate() }
+        refresh()
+    }
+
     fun refresh() {
-        textSize = dimension(KeyDimension.FONT).toFloat()
+        setTextSize(TypedValue.COMPLEX_UNIT_DIP, dimension(KeyDimension.FONT).toFloat())
+        if (id == R.id.enterKey) setTextColor(MaterialColors.getColor(context, R.attr.enterInk,
+            MaterialColors.getColor(context, R.attr.keyForegroundLocked, currentTextColor)))
+        else if (board.tag == "ko" && id in listOf(R.id.iKey, R.id.euKey, R.id.araeaKey))
+            setTextColor(MaterialColors.getColor(context, R.attr.keyForegroundLocked, currentTextColor))
+        showNumberHints = prefs.getBoolean("numberHints", true)
         tapLabel = assignmentLabel("tap")
         holdLabel = assignmentLabel("hold")
+        val holdFunction = functionFor("hold")
+        holdCaption = if (holdFunction == SpecialKey.CLIPBOARD.name) null
+            else if (holdFunction == SpecialKey.IMGBB.name) "ImgBB"
+            else holdLabel?.lineSequence()?.firstOrNull()?.trim()
         contentDescription = tapLabel ?: when (id) {
             R.id.tildeKey -> "복사"
-            R.id.caretKey -> "클립보드"
+            R.id.caretKey -> "붙여넣기"
             R.id.asteriskKey -> "설정"
             R.id.backspaceKey -> "지우기"
+            R.id.spaceKey, R.id.splitSpaceKey -> "띄어쓰기"
+            R.id.enterKey -> if (text.toString() == defaultLabel) "엔터" else text
             else -> text
         }
         invalidate()
@@ -136,54 +182,98 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
 
     override fun onDraw(canvas: Canvas) {
         val label = tapLabel
-        val insetX = 4.3f * density
+        val symbol = this.symbol
+        val insetX = 3f * density
         val insetY = 2.9f * density
         val hintSize = minOf(hintTextPx, height * .19f)
         hintPaint.textSize = hintSize
-        val hintTop = insetY + density
-        val hintBottom = if (holdLabel != null) hintTop + hintPaint.descent() - hintPaint.ascent() else insetY
-        val centerY = (hintBottom + height - insetY) / 2
+        val hintTop = insetY + 4 * density
+        val hintBottom = insetY
+        val centerY = height / 2f
+        val mainTop: Float
         if (label == null && (id == R.id.spaceKey || id == R.id.splitSpaceKey)) {
-            paint.color = currentTextColor
-            val mid = width / 2f
-            val half = minOf(width * .18f, textSize * .85f)
-            val y = height * .54f
-            val line = (textSize * .075f).coerceAtLeast(1f)
-            canvas.drawRoundRect(mid-half, y, mid+half, y+line, line/2, line/2, paint)
-            canvas.drawRoundRect(mid-half, y-textSize*.17f, mid-half+line, y+line, line/2, line/2, paint)
-            canvas.drawRoundRect(mid+half-line, y-textSize*.17f, mid+half, y+line, line/2, line/2, paint)
-        } else if (label == null && symbol != null) {
+            val language = if (board.isSymbolBoard) text.toString() else if (board.tag == "en") "English" else "한국어"
+            paint.color = hintPaint.color
+            mainTop = centerY - (paint.descent() - paint.ascent()) / 2
+            canvas.drawText(language, (width - paint.measureText(language)) / 2,
+                centerY - (paint.ascent() + paint.descent()) / 2, paint)
+        } else if (label == null && symbol != null &&
+            (id != R.id.shiftKey || text.toString() != "⬆︎")) {
             val size = minOf(textSize * 1.12f, width * .64f, height * .62f).roundToInt()
             val left = (width - size) / 2
             val top = (centerY - size / 2f).roundToInt()
-            symbol.setTint(currentTextColor)
+            mainTop = top.toFloat()
+            val color = if (id == R.id.enterKey && isPressed) MaterialColors.getColor(context, R.attr.keyForeground, currentTextColor) else currentTextColor
+            symbol.setTint(color)
             symbol.setBounds(left, top, left + size, top + size)
             symbol.draw(canvas)
         } else {
             val requested = paint.textSize
             paint.textSize = minOf(requested, (height - insetY - hintBottom).coerceAtLeast(1f) * requested / paint.fontSpacing)
-            val value = TextUtils.ellipsize(label ?: text, paint, (width - 8 * density).coerceAtLeast(0f), TextUtils.TruncateAt.END)
-            paint.color = currentTextColor
+            val textWidth = (width - 8 * density).coerceAtLeast(0f)
+            val value = if (id == R.id.commaQuestionDotExclamationKey && label == null) {
+                val fullWidth = paint.measureText(text, 0, text.length)
+                if (fullWidth > textWidth) paint.textSize *= textWidth / fullWidth
+                text
+            } else TextUtils.ellipsize(label ?: text, paint, textWidth, TextUtils.TruncateAt.END)
+            paint.color = if (id == R.id.enterKey && isPressed) MaterialColors.getColor(context, R.attr.keyForeground, currentTextColor) else currentTextColor
             val glyph = value.toString()
             paint.getTextBounds(glyph, 0, glyph.length, ink)
             // Optical centering also works for isolated Hangul jamo drawn by a fallback font.
             val baseline = if (board.tag == "en" && glyph.length == 1 && glyph[0].lowercaseChar() in 'a'..'z')
                 centerY - (paint.ascent() + paint.descent()) / 2 else centerY - ink.exactCenterY()
+            mainTop = baseline + ink.top
             canvas.drawText(glyph, width / 2f - ink.exactCenterX(), baseline, paint)
             paint.textSize = requested
         }
-        holdLabel?.let {
-            val hint = TextUtils.ellipsize(it, hintPaint, (width - 10 * density).coerceAtLeast(0f), TextUtils.TruncateAt.END)
-            canvas.drawText(hint.toString(), width - insetX - 2 * density, hintTop - hintPaint.ascent(), hintPaint)
+        val hold = holdLabel
+        if (hold != null) {
+            if (hold.singleOrNull()?.isDigit() == true) {
+                if (showNumberHints) canvas.drawText(hold, width - insetX - 6 * density, hintTop - hintPaint.ascent(), hintPaint)
+            } else if (board.tag == "en" && hold.length == 1 && !hold[0].isWhitespace()) {
+                hintPaint.textSize = minOf(13f * density, height * .35f)
+                hintPaint.getTextBounds(hold, 0, hold.length, ink)
+                val top = insetY + density
+                val room = (mainTop - top - density).coerceAtLeast(0f)
+                if (ink.height() > room) {
+                    hintPaint.textSize *= room / ink.height()
+                    hintPaint.getTextBounds(hold, 0, hold.length, ink)
+                }
+                canvas.drawText(hold, width - insetX - 3 * density, top - ink.top, hintPaint)
+            } else if (!holdCaption.isNullOrEmpty()) {
+                val top = insetY + density
+                val room = (mainTop - density - top).coerceAtLeast(0f)
+                hintPaint.textSize = minOf(hintSize, hintSize * room / (hintPaint.descent() - hintPaint.ascent()))
+                val right = width - insetX - 3 * density
+                val caption = TextUtils.ellipsize(holdCaption, hintPaint, (right - insetX - 3 * density).coerceAtLeast(0f),
+                    TextUtils.TruncateAt.END)
+                canvas.drawText(caption, 0, caption.length, right, top - hintPaint.ascent(), hintPaint)
+            } else {
+                canvas.drawCircle(insetX + 6 * density, hintTop + 2 * density, 2 * density, hintPaint)
+            }
         }
+    }
+
+    private var showNumberHints = true
+
+    override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        val hold = holdLabel ?: if (punctuationPalette) "문장부호" else return
+        info.contentDescription = "${contentDescription}, 길게 누르면 $hold"
     }
 
     fun practiceStroke(key: String, angle: Double?, vowel: String?) = board.practiceStroke(key, angle, vowel, reach / density)
 
     internal val sentenceReceiver get() = board.sentenceReceiver()
     internal val inputHand get() = board.inputHand
+    internal val distributionScope get() = board.touchMapScope
     internal val layoutScope get() = board.adaptiveScope
     internal fun codaCandidate() = board.codaCandidate(defaultLabel, left + originX, top + originY)
+    internal fun tapCell(): Pair<String, Int>? {
+        val point = board.physical(left + originX, top + originY, "") ?: return null
+        val bin = pe.aioo.openmoa.stats.InputStatistics.touchBin(point.x, point.y) ?: return null
+        return point.key to bin
+    }
     internal val reachDp get() = reach / density
 
     private fun sendAssignment(press: String) {
@@ -195,10 +285,11 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
     private fun sendLiteral(value: String) = sendKeyMessage(LiteralKeyMessage(value))
 
     private val longPress = Runnable {
+        if (previewsTap) keyboardFrame?.keyPreview?.cancel(this)
         consumedHold = true
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
         val palette = punctuationPalette
-        val labels = if (palette) listOf(".", "#", "*", "♡", "^", "~", "…", "@", "'", "!", "?", ",")
+        val labels = if (palette) listOf(".", "#", "*", "♡", "^", "~", ":", "@", "'", "!", "?", ",")
         else {
             val custom = prefs.contains("$keyId.hold.text") || prefs.contains("$keyId.hold.function")
             val letters = if (custom) "" else if (text.firstOrNull()?.isUpperCase() == true)
@@ -213,6 +304,13 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
     // Defer the original DOWN so a mapped hold cannot also trigger a repeat or shift action.
     @SuppressLint("ClickableViewAccessibility")
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (previewsTap && !editing) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> keyboardFrame?.keyPreview?.show(this, tapLabel ?: text)
+                MotionEvent.ACTION_UP -> keyboardFrame?.keyPreview?.release(this)
+                MotionEvent.ACTION_CANCEL -> keyboardFrame?.keyPreview?.cancel(this)
+            }
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> { originX = event.x; originY = event.y; reach = 0f }
             MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {

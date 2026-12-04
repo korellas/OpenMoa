@@ -1,5 +1,9 @@
 package pe.aioo.openmoa
 
+import androidx.core.view.doOnAttach
+import androidx.core.view.descendants
+import pe.aioo.openmoa.config.keyTypeface
+import pe.aioo.openmoa.config.originalBoardProportions
 import pe.aioo.openmoa.config.keyboardHeightPx
 import android.annotation.SuppressLint
 import android.content.Context
@@ -44,6 +48,9 @@ import pe.aioo.openmoa.view.message.LiteralKeyMessage
 import pe.aioo.openmoa.view.message.SpecialKeyMessage
 import pe.aioo.openmoa.view.message.StringKeyMessage
 import pe.aioo.openmoa.view.message.SpecialKey
+import android.widget.Button
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import kotlin.math.roundToInt
 
 class OpenMoaIME : InputMethodService() {
@@ -51,12 +58,103 @@ class OpenMoaIME : InputMethodService() {
     private lateinit var binding: OpenMoaImeBinding
     private lateinit var keyboardViews: Map<IMEMode, View>
     private val clipboardHistory by lazy { ClipboardHistory(this) }
+    private val otpEngine by lazy { ClipboardOtp(applicationContext) }
+    private val otpWorker = Executors.newSingleThreadExecutor()
+    private var otpTask: Future<*>? = null
+    private var otpSupported = false
+    private var otpViewActive = false
+    private var otpClip: ClipboardHistory.Clip? = null
+    private var otpCodes = emptyList<String>()
+    private val insertedOtpCodes = mutableSetOf<String>()
+    private var inlineSuggestionsPresent = false
     private var insertPanel: pe.aioo.openmoa.view.InsertPanel? = null
-    private val clipListener = android.content.ClipboardManager.OnPrimaryClipChangedListener { captureClipboard() }
+    private val clipListener = android.content.ClipboardManager.OnPrimaryClipChangedListener {
+        captureClipboard()
+        refreshClipboardOtp()
+        insertPanel?.refreshClips()
+    }
 
     private fun captureClipboard() {
-        val info = currentInputEditorInfo
-        if (clipboardHistory.capture(InputStatistics.allowed(info))) insertPanel?.refreshClips()
+        val info = currentInputEditorInfo ?: return
+        clipboardHistory.capture(InputStatistics.allowed(info)) { insertPanel?.refreshClips() }
+    }
+
+    private fun refreshClipboardOtp() {
+        if (!otpSupported || !otpViewActive) return
+        val clip = clipboardHistory.current(textOnly = true)
+        if (clip == otpClip) {
+            renderClipboardOtp()
+            return
+        }
+        val previousText = otpClip?.text
+        otpClip = clip
+        insertedOtpCodes.clear()
+        if (clip?.text == previousText) {
+            renderClipboardOtp()
+            return
+        }
+        otpTask?.cancel(false)
+        otpCodes = emptyList()
+        renderClipboardOtp()
+        val text = clip?.text ?: return
+        otpTask = otpWorker.submit {
+            val codes = otpEngine.extract(text)
+            mainExecutor.execute {
+                if (otpClip?.text == text) {
+                    otpCodes = codes
+                    renderClipboardOtp()
+                }
+            }
+        }
+    }
+
+    private fun renderClipboardOtp() {
+        if (!::binding.isInitialized) return
+        val group = binding.clipboardOtpGroup
+        val codes = if (otpViewActive && otpCodes.isNotEmpty()) {
+            val existing = if (InputStatistics.allowed(currentInputEditorInfo)) {
+                currentInputConnection?.getExtractedText(ExtractedTextRequest(), 0)?.text
+            } else null
+            otpCodes.filterNot { it in insertedOtpCodes || existing?.contains(it) == true }
+        } else emptyList()
+        if (group.tag != codes) {
+            group.removeAllViews()
+            group.tag = codes
+            for (code in codes) {
+                group.addView(Button(group.context).apply {
+                    text = getString(R.string.clipboard_otp, code)
+                    minHeight = 0
+                    minimumHeight = 0
+                    setTextColor(MaterialColors.getColor(this, R.attr.keyForeground))
+                    setBackgroundResource(R.drawable.selector_key_background)
+                    setPadding(toDp(8), 0, toDp(8), 0)
+                    setOnClickListener {
+                        if (!otpViewActive || !isInputViewShown || code !in otpCodes || code in insertedOtpCodes)
+                            return@setOnClickListener
+                        if (clipboardHistory.current(textOnly = true) != otpClip) {
+                            refreshClipboardOtp()
+                            return@setOnClickListener
+                        }
+                        val connection = currentInputConnection ?: return@setOnClickListener
+                        finishComposing()
+                        if (connection.commitText(code, 1)) {
+                            insertedOtpCodes.add(code)
+                            renderClipboardOtp()
+                            setShiftAutomatically()
+                        }
+                    }
+                })
+            }
+        }
+        binding.suggestionStripLayout.visibility =
+            if (codes.isNotEmpty() || inlineSuggestionsPresent) View.VISIBLE else View.GONE
+    }
+
+    private fun commitImage(connection: android.view.inputmethod.InputConnection, uri: android.net.Uri, mime: String): Boolean {
+        val content = android.view.inputmethod.InputContentInfo(uri, android.content.ClipDescription("사진", arrayOf(mime)), null)
+        return runCatching {
+            connection.commitContent(content, android.view.inputmethod.InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null)
+        }.getOrDefault(false)
     }
 
     private fun showInsertPanel(images: Boolean) {
@@ -64,26 +162,28 @@ class OpenMoaIME : InputMethodService() {
         captureClipboard()
         val connection = currentInputConnection ?: return
         lateinit var panel: pe.aioo.openmoa.view.InsertPanel
+        fun active() = insertPanel === panel && currentInputConnection === connection && isInputViewShown
         panel = pe.aioo.openmoa.view.InsertPanel(themedContext ?: this, clipboardHistory, images,
-            imageTypes = currentInputEditorInfo?.contentMimeTypes.orEmpty().toList(),
             insertImage = { uri, mime ->
-                val description = android.content.ClipDescription("ImgBB 사진", arrayOf(mime))
-                val accepted = insertPanel === panel && currentInputConnection === connection && isInputViewShown &&
-                    currentInputEditorInfo?.contentMimeTypes.orEmpty().any(description::hasMimeType) &&
-                    connection.commitContent(android.view.inputmethod.InputContentInfo(uri, description, null),
-                        android.view.inputmethod.InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null)
+                val accepted = active() && commitImage(connection, uri, mime)
                 if (accepted) setKeyboard(imeMode)
                 accepted
             },
-            capture = ::captureClipboard,
-            insert = { value ->
-                currentInputConnection?.commitText(value, 1)
-                setKeyboard(imeMode)
-                setShiftAutomatically()
+            pasteImage = { uri, replace ->
+                active() && runCatching {
+                    if (replace) clipboardHistory.manager.setPrimaryClip(android.content.ClipData.newUri(contentResolver, "사진", uri))
+                    if (clipboardHistory.manager.primaryClip?.getItemAt(0)?.uri == uri &&
+                        connection.performContextMenuAction(android.R.id.paste)) {
+                        setKeyboard(imeMode)
+                        true
+                    } else false
+                }.getOrDefault(false)
             },
-            pasteCurrent = {
-                currentInputConnection?.performContextMenuAction(android.R.id.paste)
-                setKeyboard(imeMode)
+            insert = { value ->
+                if (active() && connection.commitText(value, 1)) {
+                    setKeyboard(imeMode)
+                    setShiftAutomatically()
+                }
             },
             close = { setKeyboard(imeMode) })
         binding.keyboardFrameLayout.setKeyboardView(panel)
@@ -92,7 +192,9 @@ class OpenMoaIME : InputMethodService() {
 
     private val statistics by lazy { InputStatistics(this) }
     private fun collectsStatistics() = isInputViewShown && keyboardPreferences.getBoolean("statistics", false) &&
-        InputStatistics.allowed(currentInputEditorInfo)
+        InputStatistics.allowed(currentInputEditorInfo) &&
+        currentInputEditorInfo?.let { it.packageName != packageName ||
+            (it.privateImeOptions != PracticeActivity.DRILL && it.privateImeOptions != PracticeActivity.FIELD) } == true
 
     private var preferencesChanged = false
     private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> preferencesChanged = true }
@@ -105,6 +207,7 @@ class OpenMoaIME : InputMethodService() {
     private var composingText = ""
 
     private fun finishComposing() {
+        statistics.finishCoda(if (collectsStatistics()) hangulAssembler.getUnresolved() else null)
         currentInputConnection?.finishComposingText()
         hangulAssembler.clear()
         composingText = ""
@@ -159,17 +262,25 @@ class OpenMoaIME : InputMethodService() {
     override fun onCreate() {
         super.onCreate()
         clipboardHistory.manager.addPrimaryClipChangedListener(clipListener)
+        otpWorker.execute {
+            val supported = otpEngine.supported()
+            mainExecutor.execute {
+                otpSupported = supported
+                refreshClipboardOtp()
+            }
+        }
         keyboardPreferences.registerOnSharedPreferenceChangeListener(preferenceListener)
     }
 
     private fun handleKeyMessage(message: BaseKeyMessage) {
         val connection = currentInputConnection ?: return
         val stroke = (message as? StringKeyMessage)?.stroke
+        val collecting = collectsStatistics()
         when {
-            !collectsStatistics() -> statistics.resetSession()
+            !collecting -> statistics.resetSession()
             stroke != null -> statistics.stroke(stroke)
-            message is SpecialKeyMessage && message.key == SpecialKey.BACKSPACE -> statistics.backspace(SystemClock.uptimeMillis())
-            (message as? StringKeyMessage)?.gestureContinuation != true -> statistics.resetSession()
+            message is SpecialKeyMessage && message.key == SpecialKey.BACKSPACE -> statistics.backspace(SystemClock.uptimeMillis(), hangulAssembler.getUnresolved())
+            (message as? StringKeyMessage)?.gestureContinuation != true -> statistics.resetGesture()
         }
         val beforeComposingText = composingText
         when (message) {
@@ -181,6 +292,7 @@ class OpenMoaIME : InputMethodService() {
             }
             is SpecialKeyMessage -> {
                 val key = message.key
+                if (key != SpecialKey.BACKSPACE && key != SpecialKey.ENTER) statistics.finishCoda(null)
                 // Process for special key
                 when (key) {
                     SpecialKey.CLIPBOARD, SpecialKey.IMGBB -> {
@@ -197,12 +309,15 @@ class OpenMoaIME : InputMethodService() {
                         if (editor?.packageName == packageName && editor.privateImeOptions == PracticeActivity.FIELD)
                             PracticeActivity.deleted?.invoke()
                         val unresolved = hangulAssembler.getUnresolved()
+                        if (unresolved == null) statistics.codaDeleted(null, null)
                         if (unresolved != null) {
                             composingText = composingText.substring(
                                 0, composingText.length - unresolved.length
                             )
                             hangulAssembler.removeLastJamo()
-                            hangulAssembler.getUnresolved()?.let {
+                            val after = hangulAssembler.getUnresolved()
+                            statistics.codaDeleted(unresolved, after)
+                            after?.let {
                                 composingText += it
                             }
                         } else {
@@ -333,7 +448,16 @@ class OpenMoaIME : InputMethodService() {
                         sendKeyDownUpEvent(KeyEvent.KEYCODE_DEL)
                     }
                     SpecialKey.PASTE -> {
-                        currentInputConnection?.performContextMenuAction(android.R.id.paste)
+                        finishComposing()
+                        val clip = clipboardHistory.current()
+                        val acceptsImage = clip?.mime?.let { mime ->
+                            currentInputEditorInfo?.contentMimeTypes?.any { android.content.ClipDescription.compareMimeTypes(mime, it) }
+                        } == true
+                        if (!acceptsImage || clip?.image == null || clip.mime == null || !commitImage(connection, clip.image, clip.mime)) {
+                            connection.performContextMenuAction(android.R.id.paste)
+                        }
+                        setShiftAutomatically()
+                        return
                     }
                     SpecialKey.SELECT_ALL -> {
                         sendKeyDownUpEvent(KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON)
@@ -384,18 +508,22 @@ class OpenMoaIME : InputMethodService() {
                 val key = message.key
                 if (key.matches(Regex("^[A-Za-z]$"))) {
                     // Process for Alphabet key
+                    statistics.finishCoda(null)
                     composingText += key
                 } else if (key.matches(HangulAssembler.JAMO_REGEX)) {
                     // Process for Jamo key
-                    hangulAssembler.getUnresolved()?.let {
+                    val before = hangulAssembler.getUnresolved()
+                    before?.let {
                         composingText = composingText.substring(
                             0, composingText.length - it.length
                         )
                     }
-                    hangulAssembler.appendJamo(key, message.codaCandidate)?.let {
-                        composingText += it
-                    }
-                    hangulAssembler.getUnresolved()?.let {
+                    val tapBase = before.takeIf { collecting && stroke?.plainTap == true && hangulAssembler.acceptsSimpleCoda }
+                    val resolved = hangulAssembler.appendJamo(key, message.codaCandidate)
+                    val after = hangulAssembler.getUnresolved()
+                    if (collecting) statistics.codaInput(resolved, tapBase, after, stroke?.distributionScope, stroke, message.codaCandidate ?: key)
+                    resolved?.let { composingText += it }
+                    after?.let {
                         composingText += it
                     }
                 } else {
@@ -416,12 +544,14 @@ class OpenMoaIME : InputMethodService() {
         finishComposing()
         keyboardViews[mode]?.let {
             when (it) {
-                is PunctuationView -> it.setPageOrNextPage(0)
+                is PunctuationView -> {
+                    it.setPageOrNextPage(0)
+                    it.setLanguage(mode == IMEMode.IME_EN_PUNCTUATION)
+                }
+                is NumberView -> it.profile = inputProfile
                 is PhoneView -> it.setPageOrNextPage(0)
                 is ArrowView -> it.setSelectingOrToggleSelecting(false)
             }
-            val inset = if (mode == IMEMode.IME_KO && inputProfile == "compact") toDp(5) else 0
-            binding.keyboardFrameLayout.setPadding(0, inset, 0, inset)
             binding.keyboardFrameLayout.setKeyboardView(it)
         }
         imeMode = mode
@@ -481,6 +611,7 @@ class OpenMoaIME : InputMethodService() {
         keyboardViews = mapOf(
             IMEMode.IME_KO to OpenMoaView(ctx).apply {
                 collectStatistics = ::collectsStatistics
+                recordTouch = statistics::recordTouch
                 findViewById<pe.aioo.openmoa.view.KeyLayout>(R.id.constraintLayout).apply {
                     practiceStroke = { key, angle, vowel, distance ->
                         val info = currentInputEditorInfo
@@ -493,6 +624,11 @@ class OpenMoaIME : InputMethodService() {
                         val info = currentInputEditorInfo
                         if (info?.packageName == packageName && (info.privateImeOptions == PracticeActivity.FIELD ||
                                 info.privateImeOptions == PracticeActivity.DRILL)) PracticeActivity.measuringHand?.invoke() else null
+                    }
+                    targetTap = { board, x, y ->
+                        val info = currentInputEditorInfo
+                        info?.packageName == packageName && info.privateImeOptions == PracticeActivity.DRILL &&
+                            PracticeActivity.targetTap?.invoke(board,x,y) == true
                     }
                     ordinaryEdge = { scope, edge -> if (collectsStatistics()) statistics.near(scope,edge) }
                     onSentenceDown = { board, x, y -> PracticeActivity.contact?.invoke(board, x, y) }
@@ -514,8 +650,25 @@ class OpenMoaIME : InputMethodService() {
             IMEMode.IME_EN_PHONE to phoneView,
             IMEMode.IME_EMOJI to emojiView,
         )
+        for (board in listOf(numberView, arrowView, phoneView)) {
+            board.descendants.filterIsInstance<android.widget.TextView>().forEach { it.typeface = ctx.keyTypeface }
+        }
         val view = LayoutInflater.from(ctx).inflate(R.layout.open_moa_ime, null)
         binding = OpenMoaImeBinding.bind(view)
+        inlineSuggestionsPresent = false
+        if (!originalBoardProportions) {
+            view.setPadding(0, 0, 0, 0)
+            val side = resources.getDimensionPixelSize(R.dimen.keyboard_frame_side)
+            binding.keyboardFrameLayout.setPadding(side, resources.getDimensionPixelSize(R.dimen.keyboard_frame_top),
+                side, resources.getDimensionPixelSize(R.dimen.keyboard_frame_bottom))
+        }
+        val bottomPadding = view.paddingBottom
+        view.setOnApplyWindowInsetsListener { root, insets ->
+            val navigation = insets.getInsets(android.view.WindowInsets.Type.navigationBars())
+            root.setPadding(root.paddingLeft, root.paddingTop, root.paddingRight, bottomPadding + navigation.bottom)
+            insets
+        }
+        view.doOnAttach { it.requestApplyInsets() }
         binding.keyboardFrameLayout.onKeyMessage = ::handleKeyMessage
         inputProfile = keyboardProfile
         binding.keyboardFrameLayout.layoutParams.height = keyboardHeightPx(inputProfile)
@@ -528,6 +681,8 @@ class OpenMoaIME : InputMethodService() {
         captureClipboard()
         statistics.resetSession()
         if (preferencesChanged) setInputView(onCreateInputView())
+        otpViewActive = true
+        refreshClipboardOtp()
         val trial = info?.takeIf { it.packageName == packageName }?.extras
         val profile = trial?.getString(SettingsActivity.TRIAL_PROFILE)
         val trialMode = when (trial?.getString(SettingsActivity.TRIAL_LANGUAGE)) {
@@ -552,20 +707,8 @@ class OpenMoaIME : InputMethodService() {
         keyboardViews[IMEMode.IME_KO]?.findViewById<pe.aioo.openmoa.view.KeyLayout>(R.id.constraintLayout)?.requestLayout()
         val action = if (info != null && info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION == 0)
             info.imeOptions and EditorInfo.IME_MASK_ACTION else EditorInfo.IME_ACTION_NONE
-        val enterLabel = when (action) {
-            EditorInfo.IME_ACTION_GO -> "이동"
-            EditorInfo.IME_ACTION_NEXT -> "다음"
-            EditorInfo.IME_ACTION_SEARCH -> "검색"
-            EditorInfo.IME_ACTION_SEND -> "전송"
-            EditorInfo.IME_ACTION_DONE -> "완료"
-            else -> "⏎"
-        }
-        for (mode in listOf(IMEMode.IME_KO, IMEMode.IME_EN)) {
-            keyboardViews[mode]?.findViewById<pe.aioo.openmoa.view.EditableKey>(R.id.enterKey)?.apply {
-                text = enterLabel
-                setTextColor(MaterialColors.getColor(context, R.attr.keyForegroundLocked, currentTextColor))
-                refresh()
-            }
+        for (mode in listOf(IMEMode.IME_KO, IMEMode.IME_EN, IMEMode.IME_EN_PUNCTUATION)) {
+            keyboardViews[mode]?.findViewById<pe.aioo.openmoa.view.EditableKey>(R.id.enterKey)?.setEditorAction(action)
         }
         finishComposing()
         if (trialMode != null) {
@@ -620,6 +763,9 @@ class OpenMoaIME : InputMethodService() {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        otpViewActive = false
+        renderClipboardOtp()
+        if (::binding.isInitialized) binding.keyboardFrameLayout.keyPreview.dismiss()
         if (insertPanel != null) setKeyboard(imeMode)
         if (::keyboardViews.isInitialized) {
             val board = keyboardViews[imeMode]?.findViewById<View>(R.id.constraintLayout)
@@ -647,6 +793,7 @@ class OpenMoaIME : InputMethodService() {
             candidatesStart,
             candidatesEnd
         )
+        if (otpCodes.isNotEmpty() && otpViewActive) renderClipboardOtp()
         if (composingText.isNotEmpty() &&
             (newSelStart != candidatesEnd || newSelEnd != candidatesEnd)
         ) {
@@ -657,6 +804,10 @@ class OpenMoaIME : InputMethodService() {
 
     override fun onDestroy() {
         if (::binding.isInitialized) binding.keyboardFrameLayout.onKeyMessage = null
+        otpViewActive = false
+        otpClip = null
+        otpCodes = emptyList()
+        otpWorker.shutdownNow()
         clipboardHistory.manager.removePrimaryClipChangedListener(clipListener)
         keyboardPreferences.unregisterOnSharedPreferenceChangeListener(preferenceListener)
         super.onDestroy()
@@ -746,8 +897,8 @@ class OpenMoaIME : InputMethodService() {
         binding.suggestionStripStartChipGroup.removeAllViews()
         binding.suggestionStripScrollableChipGroup.removeAllViews()
         binding.suggestionStripEndChipGroup.removeAllViews()
-        binding.suggestionStripLayout.visibility =
-            if (response.inlineSuggestions.isEmpty()) View.GONE else View.VISIBLE
+        inlineSuggestionsPresent = response.inlineSuggestions.isNotEmpty()
+        renderClipboardOtp()
         response.inlineSuggestions.forEach { inlineSuggestion ->
             val size = Size(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT

@@ -8,4 +8,22 @@
     <color name="key_foreground_muted">#BBBBBB</color>
     <color name="key_foreground_locked">#5E97EE</color>
 
+    <color name="settings_bg">#111214</color>
+    <color name="settings_surface">#1D1E21</color>
+    <color name="settings_ink">#F2F1EE</color>
+    <color name="settings_secondary">#A6A8AD</color>
+    <color name="settings_border">#3A3B40</color>
+    <color name="settings_accent">#F29A62</color>
+    <color name="settings_accent_soft">#3B2417</color>
+    <color name="settings_error">#FF8A80</color>
+    <array name="direction_colors">
+        <item>#A4C3FF</item>
+        <item>#E7B682</item>
+        <item>#CCA8FA</item>
+        <item>#9BCE8E</item>
+        <item>#EB9AAC</item>
+        <item>#84CAD8</item>
+        <item>#D4C582</item>
+        <item>#A5B2DC</item>
+    </array>
 </resources>

@@ -24,22 +24,13 @@ internal class SwipeCalibration(samples: DoubleArray = doubleArrayOf()) {
 
     fun distribution(direction: SwipeDirection) = distributionOf(observations(direction))
 
-    fun recommendation(): SwipeAngles? {
+    fun densityModel(current: SwipeAngles): AngleDensity.Model? {
         if (!complete) return null
-        val centers = directions.map { d ->
-            val reference = d.ordinal * 45.0
-            val offsets = observations(d).take(TRAIN).map { offset(it, reference) }.sorted()
-            if (offsets.count { abs(it) <= 60 } < TRAIN / 2 + 1) return null
-            reference + (offsets[TRAIN / 2 - 1] + offsets[TRAIN / 2]) / 2
-        }
-        val ends = DoubleArray(centers.size)
-        for (i in ends.indices) {
-            val next = if (i == centers.lastIndex) centers.first() + 360 else centers[i + 1]
-            if (next - centers[i] < 12) return null
-            ends[i] = SwipeAngles.wrap((centers[i] + next) / 2)
-        }
-        return SwipeAngles.fromEnds(ends)
+        return AngleDensity.fit(current, TRAIN) { observations(it).take(TRAIN) }
+            ?.takeIf { it.fitted.size == directions.size }
     }
+
+    fun recommendation() = densityModel(SwipeAngles())?.angles
 
     companion object {
         fun distributionOf(samples: List<Double>): Distribution? {
@@ -79,7 +70,6 @@ internal class SwipeCalibration(samples: DoubleArray = doubleArrayOf()) {
         }
         const val TRAIN = 6
         val directions = SwipeDirection.values()
-        private fun offset(angle: Double, reference: Double) = SwipeAngles.wrap(angle - reference + 180) - 180
     }
 }
 

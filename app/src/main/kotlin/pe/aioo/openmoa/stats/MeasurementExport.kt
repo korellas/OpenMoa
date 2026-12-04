@@ -11,6 +11,7 @@ import pe.aioo.openmoa.view.KeyLayout
 
 /** Keys use their physical labels. Editable key assignments may contain private snippets. */
 internal class MeasurementExport(profile: String, hand: AnglePreset, board: KeyLayout) {
+    private val layout = board.calibrationLayout
     private val labels: Map<String?, String>
     private val metadata: JSONObject
     init {
@@ -31,6 +32,31 @@ internal class MeasurementExport(profile: String, hand: AnglePreset, board: KeyL
                 .put("swipeThresholdDp", board.context.keyDistanceDp(profile, key.defaultLabel, hand).toDouble()))
         }
         val statistics = InputStatistics(board.context)
+        val histograms = JSONObject()
+        val angles = JSONObject()
+        val lengths = JSONObject()
+        for (key in keys) {
+            fun putBins(target: JSONObject, bins: LongArray) {
+                if (bins.any { it > 0 }) target.put(key.defaultLabel, JSONArray(bins.toList()))
+            }
+            putBins(angles, statistics.gestureBins(board.touchMapScope, key.defaultLabel, true))
+            putBins(lengths, statistics.gestureBins(board.touchMapScope, key.defaultLabel, false))
+            val bins = statistics.touchBins(board.touchMapScope, key.defaultLabel)
+            if (bins.any { it > 0 }) histograms.put(key.defaultLabel, JSONArray(bins.toList()))
+        }
+        val vowelRetries = JSONArray()
+        for (key in keys.map { it.defaultLabel }) for (vowel in InputStatistics.observedVowels) {
+            fun group(kind: String): JSONObject {
+                fun n(field: String) = statistics.vowelEvidence(board.touchMapScope,key,vowel,kind,field)
+                return JSONObject().put("count",n("count"))
+                    .put("finalDirectionCountsClockwiseFromRight",JSONArray((0..7).map { n("finalDirection.$it") }))
+                    .put("finalDistanceOverThresholdPermilleSum",n("thresholdPermilleSum"))
+            }
+            if (statistics.vowelEvidence(board.touchMapScope,key,vowel,"recognized") > 0)
+                vowelRetries.put(JSONObject().put("key",key).put("recognizedVowel",vowel)
+                    .put("replacementVowel",InputStatistics.observedVowels.single { it != vowel })
+                    .put("allRecognitions",group("recognized")).put("afterDeleteRetypes",group("retyped")))
+        }
         val signals = JSONArray()
         for (edge in board.adaptive.edges) {
             val touches = statistics.signal(board.adaptiveScope,edge,"near")
@@ -38,10 +64,23 @@ internal class MeasurementExport(profile: String, hand: AnglePreset, board: KeyL
             if (touches + retries > 0) signals.put(JSONObject().put("donor",edge.donor).put("neighbour",edge.target)
                 .put("nearTouches",touches).put("deleteRetypes",retries))
         }
+        val (shadowCompared, shadowDifferent) = statistics.angleComparison(scope)
         metadata = JSONObject().put("schemaVersion", 2).put("screenProfile", profile).put("measurementHand", hand.name)
             .put("activeHand", prefs.calibrationHand().name)
             .put("savedGridPercent", prefs.getString("touchGrid.$scope", null) ?: JSONObject.NULL)
             .put("savedBoundary", prefs.getString("touchBoundary.$scope", null) ?: JSONObject.NULL)
+            .put("densityMapId",board.activeDensity?.id ?: JSONObject.NULL)
+            .put("ordinaryTouchGrid", JSONObject().put("scope", board.touchMapScope)
+                .put("binsPerAxis", InputStatistics.TOUCH_GRID).put("rowMajorCountsByPhysicalKey", histograms))
+            .put("ordinaryGestureBins", JSONObject().put("scope", board.touchMapScope)
+                .put("firstAngleCountsByResolvedKey", angles).put("angleBinCentersStepDeg", 5)
+                .put("peakDistanceCountsByResolvedKey", lengths).put("lengthBinWidthDp", 2).put("overflowFromDp", 128))
+            .put("ordinarySimpleCodaTaps", JSONObject(statistics.codaCounts(board.touchMapScope)).put("scope", board.touchMapScope)
+                .put("binsPerAxis", InputStatistics.TOUCH_GRID)
+                .put("tapCellKey", "physicalKey/rowMajorBin/commonKey/outputCoda")
+                .put("retypedCellKey", "original tapCellKey/retypedOutputCoda"))
+            .put("ordinaryVowelRetries", JSONObject().put("scope",board.touchMapScope).put("byKey",vowelRetries))
+            .put("ordinaryVowelComparison", JSONObject().put("compared", shadowCompared).put("different", shadowDifferent))
             .put("adaptiveLayout",board.layoutId).put("unlabeledEdgeCounts",signals)
             .put("codaEdges", JSONArray(board.codaBoundaries.map { it.encode() }))
             .put("visibleEdges", JSONArray(board.layers.visible.map { it.encode() }))
@@ -52,10 +91,17 @@ internal class MeasurementExport(profile: String, hand: AnglePreset, board: KeyL
     }
 
     fun withSamples(records: SentenceMeasurements): JSONObject = metadata.put("deleteCount", records.deletes)
+        .put("angleTrial", records.shadowEnds?.let { ends ->
+            JSONObject().put("trainingStrokeCount", records.trainingCount)
+                .put("candidateEndsDeg", JSONArray(ends.split(',').map(String::toDouble)))
+                .put("baselineEndsAndSplitsDeg", JSONArray(records.shadowBaseline.orEmpty().split(',').mapNotNull(String::toDoubleOrNull)))
+                .put("excludedKeys", JSONArray(records.excludedAngleKeys.toList()))
+        } ?: JSONObject.NULL)
         .put("contacts", JSONArray().apply {
-            for ((index, c) in records.contacts().withIndex()) put(JSONObject().put("index", index).put("hitKey", c.key?.let(labels::get) ?: JSONObject.NULL)
+            for ((index, c) in records.contacts().map(layout::normalize).withIndex()) put(JSONObject().put("index", index).put("hitKey", c.key?.let(labels::get) ?: JSONObject.NULL)
                 .put("x", c.x ?: JSONObject.NULL).put("y", c.y ?: JSONObject.NULL)
                 .put("intendedKey", c.intended?.let(labels::get) ?: JSONObject.NULL)
+                .put("densityMapId", c.densityMapId ?: JSONObject.NULL)
                 .put("targetRole", c.role?.name ?: JSONObject.NULL).put("plainCodaTap", c.plainCodaTap)
                 .put("targetX", c.targetX ?: JSONObject.NULL).put("targetY", c.targetY ?: JSONObject.NULL)
                 .put("physicalTouch", c.physical?.let { p -> JSONObject().put("key", labels[p.key]).put("layout",p.layout)
@@ -65,7 +111,9 @@ internal class MeasurementExport(profile: String, hand: AnglePreset, board: KeyL
         })
         .put("strokes", JSONArray().apply {
             for (s in records.read()) put(JSONObject().put("key", s.key).put("contactIndex", s.contactIndex ?: JSONObject.NULL).put("promptSyllable", s.target?.toString() ?: JSONObject.NULL)
+                .put("shadowVowel", s.shadowVowel ?: JSONObject.NULL)
                 .put("recognizedVowel", s.vowel ?: JSONObject.NULL).put("anglesClockwiseDeg", JSONArray(s.angles))
+                .put("promptedDirection", s.promptedDirection?.name ?: JSONObject.NULL)
                 .put("expectedDirections", JSONArray(s.segmentTargets().map { it?.name ?: JSONObject.NULL }))
                 .put("peakDistanceDp", s.distance.toDouble()).put("retry", s.retried)
                 .put("appliedCoda", s.appliedCoda ?: JSONObject.NULL)

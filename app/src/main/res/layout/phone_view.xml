@@ -49,6 +49,7 @@
     <TextView
         android:id="@+id/backspaceKey"
         style="@style/KeyStyle"
+        android:theme="@style/PadFunctionColors"
         android:text="@string/key_backspace"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintVertical_chainStyle="spread"
@@ -100,6 +101,7 @@
     <TextView
         android:id="@+id/minusKey"
         style="@style/KeyStyle"
+        android:theme="@style/PadFunctionColors"
         android:text="@string/key_minus"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintVertical_chainStyle="spread"
@@ -151,6 +153,7 @@
     <TextView
         android:id="@+id/dotKey"
         style="@style/KeyStyle"
+        android:theme="@style/PadFunctionColors"
         android:text="@string/key_dot"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintVertical_chainStyle="spread"
@@ -165,8 +168,9 @@
     <TextView
         android:id="@+id/punctuationKey"
         style="@style/KeyStyle"
+        android:theme="@style/PadFunctionColors"
         android:text="@string/key_punctuation"
-        android:textSize="14sp"
+        android:textSize="14dp"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintVertical_chainStyle="spread"
         app:layout_constraintHorizontal_weight="1"
@@ -190,8 +194,9 @@
     <TextView
         android:id="@+id/spaceKey"
         style="@style/KeyStyle"
+        android:theme="@style/PadFunctionColors"
         android:text="@string/key_space"
-        android:textSize="14sp"
+        android:textSize="14dp"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintHorizontal_weight="1"
         app:layout_constraintTop_toTopOf="@+id/punctuationKey"
@@ -202,6 +207,8 @@
     <TextView
         android:id="@+id/enterKey"
         style="@style/KeyStyle"
+        android:theme="@style/PadEnterColors"
+        android:textColor="@color/pad_enter_text"
         android:text="@string/key_enter"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintHorizontal_weight="1"

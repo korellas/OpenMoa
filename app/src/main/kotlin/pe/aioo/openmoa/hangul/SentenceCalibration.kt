@@ -7,17 +7,20 @@ internal class SentenceCalibration(strokes: List<SentenceStroke>,
     useAngle: (String) -> Boolean = { true }, useLength: (String) -> Boolean = { true }) {
     val taps = strokes.filter { it.expectedTap == true && useLength(it.key) }.map { it.distance }
     val swipes = strokes.filter { it.expectedTap == false && useLength(it.key) }.map { it.distance }
-    private val releases = strokes.filter { useAngle(it.key) }.map { s ->
+    private val prompted = strokes.filter { useAngle(it.key) && it.promptedDirection != null && it.sameKey && it.angles.size == 1 }
+        .groupBy({ it.promptedDirection!! }, { it.angles.single() })
+    private val releases = strokes.filter { useAngle(it.key) && it.promptedDirection == null }.map { s ->
         s.segmentTargets().zip(s.angles).filter { it.first != null }.groupBy { it.first!! }
             .mapNotNull { (d, samples) -> SwipeCalibration.distributionOf(samples.map { it.second })?.let { d to it.mean } }.toMap()
     }.filter { it.isNotEmpty() }
-    fun anglesFor(d: SwipeDirection) = releases.mapNotNull { it[d] }
+    fun anglesFor(d: SwipeDirection) = releases.mapNotNull { it[d] } + prompted[d].orEmpty()
 
-    data class Fit(val angles: SwipeAngles, val before: Int, val after: Int, val checked: Int, val lost: Int, val marginGain: Double) {
+    data class Fit(val model: AngleDensity.Model, val before: Int, val after: Int, val checked: Int, val lost: Int, val marginGain: Double) {
+        val angles get() = model.angles
         val recommend get() = lost == 0 && (after > before || marginGain >= 2)
     }
 
-    fun fit(current: SwipeAngles): Fit? {
+    fun fit(current: SwipeAngles, minimum: Int = 3): Fit? {
         // Keep all legs of a release together. A periodic split can put every occurrence
         // of one direction in training when the same short phrase is typed repeatedly.
         val counts = releases.flatMap { it.keys }.groupingBy { it }.eachCount()
@@ -29,25 +32,8 @@ internal class SentenceCalibration(strokes: List<SentenceStroke>,
             train.addAll(group.dropLast(heldOut))
             check.addAll(group.takeLast(heldOut))
         }
-        val centers = current.directions.map { d ->
-            val values = train.mapNotNull { it[d] }
-            val dist = SwipeCalibration.distributionOf(values)
-            dist?.mean?.takeIf { values.size >= 3 && dist.deviation <= 25 &&
-                abs(SwipeAngles.wrap(it - d.ordinal * 45.0 + 180) - 180) <= 35 }
-        }
-        val proposal = SwipeAngles.fromEnds(DoubleArray(centers.size, current::end))
-        var fitted = false
-        for (i in centers.indices) {
-            val next = (i + 1) % centers.size
-            val a = centers[i] ?: continue
-            val b = centers[next] ?: continue
-            if (check.count { current.directions[i] in it } < 2 || check.count { current.directions[next] in it } < 2) continue
-            val gap = SwipeAngles.wrap(b - a)
-            if (gap !in 12.0..90.0) continue
-            proposal.move(i, a + gap / 2)
-            fitted = true
-        }
-        if (!fitted) return null
+        val model = AngleDensity.fit(current, minimum) { d -> train.mapNotNull { it[d] } + prompted[d].orEmpty() } ?: return null
+        val proposal = model.angles
         fun score(angles: SwipeAngles) = check.sumOf { row -> row.count { (d,v) -> angles.classify(v).first == d } }
         val observations = check.flatMap { it.entries }
         val previouslyCorrect = observations.filter { (d,v) -> current.classify(v).first == d }
@@ -58,14 +44,14 @@ internal class SentenceCalibration(strokes: List<SentenceStroke>,
         }
         // Use the weakest supported direction so that one frequent vowel cannot dominate the fit.
         val changedDirections = current.directions.filterIndexed { i, _ ->
-            val previous = (i + centers.lastIndex) % centers.size
+            val previous = (i + current.directions.lastIndex) % current.directions.size
             proposal.end(i) != current.end(i) || proposal.end(previous) != current.end(previous)
         }
         val groups = previouslyCorrect.filter { it.key in changedDirections }.groupBy { it.key }.filterValues { it.size >= 2 }
         fun lowerMargin(angles: SwipeAngles) = groups.minOfOrNull { (d, entries) ->
             entries.map { margin(angles,d,it.value) }.sorted()[(entries.size-1)/4]
         } ?: 0.0
-        return Fit(proposal, score(current), score(proposal), observations.size, lost, lowerMargin(proposal) - lowerMargin(current))
+        return Fit(model, score(current), score(proposal), observations.size, lost, lowerMargin(proposal) - lowerMargin(current))
     }
 
     fun length(): Int? {

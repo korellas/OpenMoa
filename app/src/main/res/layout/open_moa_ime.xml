@@ -4,8 +4,7 @@
     android:orientation="vertical"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:paddingVertical="4dp"
-    android:paddingHorizontal="4dp"
+    android:padding="@dimen/keyboard_legacy_padding"
     style="@style/KeyboardStyle">
 
     <LinearLayout
@@ -15,6 +14,12 @@
         android:layout_marginBottom="4dp"
         android:orientation="horizontal"
         android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/clipboardOtpGroup"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:orientation="horizontal" />
 
         <com.google.android.material.chip.ChipGroup
             android:id="@+id/suggestionStripStartChipGroup"

@@ -9,11 +9,74 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
 import pe.aioo.openmoa.config.*
+import pe.aioo.openmoa.stats.DensityMap
 import pe.aioo.openmoa.stats.InputStatistics
 import pe.aioo.openmoa.view.EditableKey
 import pe.aioo.openmoa.view.KeyLayout
 
 class KeyboardLayoutTest {
+    @Test fun scopedManualValuesOverrideAndRestoreMeasuredKeys() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = ctx.keyboardPreferences
+        val profile = "manual-test"
+        val hand = AnglePreset.BOTH
+        val angle = manualAngleKey(profile, hand)
+        val length = manualLengthKey(profile, hand)
+        val calibrated = "calibrated.$profile.$hand.ㄴ"
+        val distance = "distance.$profile.$hand.ㄴ"
+        try {
+            val edges = "20,65,110,155,200,245,290,335"
+            prefs.edit().putString(calibrated, edges).putInt(distance, 12).apply()
+            prefs.edit().putString(angle, "25,70,115,160,205,250,295,340").putInt(length, 24).apply()
+            assertEquals(25.0, prefs.keyAngles(profile, "ㄴ", hand).end(0), .001)
+            assertEquals(24f, ctx.keyDistanceDp(profile, "ㄴ", hand), .001f)
+            assertEquals(24f, ctx.keyDistanceDp(profile, "ㅈ", hand), .001f)
+            assertEquals(prefs.swipeAngles(AnglePreset.LEFT).end(0),
+                prefs.keyAngles(profile, "ㄴ", AnglePreset.LEFT).end(0), .001)
+            prefs.edit().remove(angle).remove(length).apply()
+            assertEquals(20.0, prefs.keyAngles(profile, "ㄴ", hand).end(0), .001)
+            assertEquals(12f, ctx.keyDistanceDp(profile, "ㄴ", hand), .001f)
+        } finally {
+            prefs.edit().remove(angle).remove(length).remove(calibrated).remove(distance).apply()
+        }
+    }
+
+    @Test fun symbolDigitsShareEnglishHitRectsAndFaceSize() {
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        instrument.runOnMainSync {
+            val ctx = keyboardContext(instrument.targetContext)
+            val prefs = ctx.keyboardPreferences
+            val profile = "digit-test"
+            val original = "originalBoardProportions"
+            val previous = prefs.all[original] as? Boolean
+            val position = "position.$profile.en"
+            val edit = "$profile.en.threeKey.WIDTH"
+            try {
+                prefs.edit().putInt(edit, 125).apply()
+                for (legacy in listOf(true, false)) for (mode in BoardPosition.entries) {
+                    prefs.edit().putBoolean(original, legacy).putString(position, mode.name).apply()
+                    fun digits(layout: Int): Map<Int, Pair<Rect, Float>> {
+                        val board = LayoutInflater.from(ctx).inflate(layout, null) as KeyLayout
+                        board.profile = profile
+                        board.measure(View.MeasureSpec.makeMeasureSpec(1003, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(503, View.MeasureSpec.EXACTLY))
+                        board.layout(0, 0, 1003, 503)
+                        return board.keys.filter { it.text.singleOrNull()?.isDigit() == true }.associate {
+                            it.id to (Rect().also(it::getHitRect) to it.textSize)
+                        }
+                    }
+                    val letters = digits(R.layout.querty_view)
+                    assertEquals(10, letters.size)
+                    assertEquals("$mode legacy=$legacy", letters, digits(R.layout.punctuation_view))
+                }
+            } finally {
+                val restore = prefs.edit().remove(position).remove(edit)
+                if (previous == null) restore.remove(original) else restore.putBoolean(original, previous)
+                restore.apply()
+            }
+        }
+    }
+
     @Test fun profileGeometryAndTouchBoundsFollowTheSameLayout() {
         val instrument = InstrumentationRegistry.getInstrumentation()
         instrument.runOnMainSync {
@@ -86,10 +149,20 @@ class KeyboardLayoutTest {
                     assertEquals(View.VISIBLE, right.visibility)
                     assertTrue(right.width > 0 && right.height == left.height)
                     // Face insets add to the shared-space touch gap in the reference layout.
-                    assertTrue(right.left - left.right in 415..445)
+                    val spaceGap = right.left - left.right
                     val five = board.findViewById<View>(R.id.fiveKey)
                     val six = board.findViewById<View>(R.id.sixKey)
-                    assertTrue(six.left - five.right in 565..595)
+                    val numberGap = six.left - five.right
+                    if (ctx.originalBoardProportions) {
+                        assertTrue(spaceGap in 415..445)
+                        assertTrue(numberGap in 565..595)
+                    } else {
+                        assertTrue(spaceGap > 0 && numberGap > spaceGap)
+                        assertTrue(kotlin.math.abs(five.width - six.width) <= 1)
+                        val q = board.findViewById<View>(R.id.qKey)
+                        val a = board.findViewById<View>(R.id.aKey)
+                        assertTrue(kotlin.math.abs((a.left-q.left) - q.width/4f) <= 1f)
+                    }
                 }
             }
         }
@@ -113,6 +186,46 @@ class KeyboardLayoutTest {
             send(android.view.MotionEvent.ACTION_DOWN, 20f)
             send(android.view.MotionEvent.ACTION_UP, 20f + 30 * ctx.resources.displayMetrics.density)
             assertEquals("ㅏ", vowel)
+        }
+    }
+
+    @Test fun shadowVowelUsesTheSameGestureWithoutChangingTheLiveVowel() {
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        instrument.runOnMainSync {
+            val ctx = keyboardContext(instrument.targetContext)
+            val view = pe.aioo.openmoa.view.keyboardview.OpenMoaView(ctx)
+            val board = view.findViewById<KeyLayout>(R.id.constraintLayout)
+            board.profile = "shadow-test"
+            board.measurementHand = { AnglePreset.BOTH }
+            val records = pe.aioo.openmoa.stats.SentenceMeasurements(ctx.getSharedPreferences("practice_samples", 0),
+                "shadow-test.BOTH")
+            val key = board.findViewById<EditableKey>(R.id.giyeokKey)
+            var actual: String? = null
+            var candidate: String? = null
+            board.sentenceReceiver = { { _, _, _, _, _, predicted -> candidate = predicted } }
+            board.practiceStroke = { _, _, vowel, _ -> actual = vowel; true }
+            fun swipe() {
+                val now = android.os.SystemClock.uptimeMillis()
+                // 30° is ↘ normally and → with the test candidate's 40° boundary.
+                for ((action, x, y) in listOf(Triple(0,20f,20f), Triple(1,220f,135f))) {
+                    val event = android.view.MotionEvent.obtain(now, now + action, action, x, y, 0)
+                    key.dispatchTouchEvent(event)
+                    event.recycle()
+                }
+            }
+            try {
+                records.setAngleTrial(ctx.keyboardPreferences.keyAngles(board.profile, "ㄱ", AnglePreset.BOTH).sectorEdges().joinToString(","),
+                    "40,68,112,158,202,248,292,338", 0, emptySet())
+                swipe()
+                assertEquals("ㅡ", actual)
+                assertEquals("ㅏ", candidate)
+                records.clear()
+                swipe()
+                assertEquals("ㅡ", actual)
+                assertNull(candidate)
+            } finally {
+                records.clear()
+            }
         }
     }
 
@@ -237,8 +350,122 @@ class KeyboardLayoutTest {
                 start("ㄴ")
                 release(.5f)
                 assertEquals("늩", assembler.getUnresolved())
+                val cells = board.densityCells
+                val tileCount = (1 + cells.values.maxOf { it.column }) * (1 + cells.values.maxOf { it.row })
+                val bytes = ByteArray(tileCount * DensityMap.SIDE * DensityMap.SIDE) { DensityMap.LETTERS.indexOf('ㅌ').toByte() }
+                ctx.keyboardPreferences.edit().putString(board.densityPref, java.util.Base64.getEncoder().encodeToString(bytes)).apply()
+                layout()
+                assertTrue(board.usingDensity)
+                start("ㄴ")
+                release(.07f)
+                assertEquals("는", assembler.getUnresolved())
+                assertEquals("느", assembler.appendJamo("ㅣ"))
+                assertEquals("티", assembler.getUnresolved())
                 assertEquals(before, rects())
-            } finally { ctx.keyboardPreferences.edit().remove(storage).remove(common).apply() }
+            } finally { ctx.keyboardPreferences.edit().remove(storage).remove(common).remove(board.densityPref).apply() }
+        }
+    }
+
+    @Test fun densityCorrectionPersistsUntilRemovedAndMigratesPreviousTrials() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        inst.runOnMainSync {
+            val ctx = keyboardContext(inst.targetContext)
+            val board = pe.aioo.openmoa.view.keyboardview.OpenMoaView(ctx)
+                .findViewById<KeyLayout>(R.id.constraintLayout)
+            board.profile = "density-test"
+            board.onSentenceDown = { _,_,_ -> }
+            fun layout() {
+                board.requestLayout()
+                board.measure(View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(500, View.MeasureSpec.EXACTLY))
+                board.layout(0,0,1000,500)
+            }
+            layout()
+            val pref = board.densityPref
+            val key = board.keys.single { it.defaultLabel == "ㄷ" }
+            val rect = Rect().also(key::getHitRect)
+            val cells = board.densityCells
+            val width = (1+cells.values.maxOf { it.column })*DensityMap.SIDE
+            val height = (1+cells.values.maxOf { it.row })*DensityMap.SIDE
+            val bytes = ByteArray(width*height) { DensityMap.LETTERS.indexOf('ㅇ').toByte() }
+            val prefs = ctx.keyboardPreferences
+            try {
+                prefs.edit().putString(pref,java.util.Base64.getEncoder().encodeToString(bytes))
+                    .putLong("$pref.until",System.currentTimeMillis()+60000).apply()
+                layout()
+                assertEquals(rect,Rect().also(key::getHitRect))
+                assertTrue(board.usingDensity)
+                val space = board.keys.first { it.id == R.id.spaceKey }
+                assertSame(space,board.resolvedKey(space.left+1f,space.top+1f))
+                var pressed = ""
+                board.practiceStroke = { target,_,_,_ -> pressed = target; true }
+                val time = android.os.SystemClock.uptimeMillis()
+                for (action in listOf(android.view.MotionEvent.ACTION_DOWN,android.view.MotionEvent.ACTION_UP)) {
+                    val event = android.view.MotionEvent.obtain(time,time+action,action,rect.exactCenterX(),rect.exactCenterY(),0)
+                    board.dispatchTouchEvent(event)
+                    event.recycle()
+                }
+                assertEquals("ㅇ",pressed)
+                assertFalse(prefs.contains("$pref.until"))
+                layout()
+                assertTrue(board.usingDensity)
+                prefs.edit().remove(pref).apply()
+                layout()
+                assertFalse(board.usingDensity)
+                prefs.edit().putString(pref,java.util.Base64.getEncoder().encodeToString(bytes))
+                    .putLong("$pref.until",System.currentTimeMillis()-1).apply()
+                layout()
+                assertSame(key,board.resolvedKey(rect.exactCenterX(),rect.exactCenterY()))
+            } finally { prefs.edit().remove(pref).remove("$pref.until").apply() }
+        }
+    }
+
+    @Test fun spaceBoundaryRoutesFromItsNeighbourAndGuidedTapsSuppressCommands() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        inst.runOnMainSync {
+            val ctx = keyboardContext(inst.targetContext)
+            val view = pe.aioo.openmoa.view.keyboardview.OpenMoaView(ctx)
+            val board = view.findViewById<KeyLayout>(R.id.constraintLayout)
+            val frame = pe.aioo.openmoa.view.KeyboardFrameLayout(ctx)
+            frame.setKeyboardView(view)
+            val output = mutableListOf<pe.aioo.openmoa.view.message.BaseKeyMessage>()
+            frame.onKeyMessage = { output.add(it) }
+            board.profile = "function-test"
+            board.onSentenceDown = { _, _, _ -> }
+            fun layout() {
+                view.measure(View.MeasureSpec.makeMeasureSpec(1000,View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(500,View.MeasureSpec.EXACTLY))
+                view.layout(0,0,1000,500)
+            }
+            layout()
+            val pref = board.densityPref
+            val space = board.keys.first { it.id == R.id.spaceKey }.defaultLabel
+            val contacts = List(24) { pe.aioo.openmoa.stats.KeyContact(space,.5f,.12f,space,null,null,
+                physical = pe.aioo.openmoa.stats.PhysicalTouch(space,.5f,.12f,board.layoutId,"keytap.$space")) }
+            val map = DensityMap.replay(board.densityCells, board.layoutId, contacts, boxes = board.adaptive.boxes)!!.map
+            fun tap(x: Float, y: Float) {
+                val time = android.os.SystemClock.uptimeMillis()
+                for (action in listOf(android.view.MotionEvent.ACTION_DOWN,android.view.MotionEvent.ACTION_UP)) {
+                    val event = android.view.MotionEvent.obtain(time,time+action,action,x+board.left,y+board.top,0)
+                    view.dispatchTouchEvent(event)
+                    event.recycle()
+                }
+            }
+            try {
+                ctx.keyboardPreferences.edit().putString(pref,map.encode()).apply()
+                board.requestLayout()
+                layout()
+                val letter = board.keys.first { it.defaultLabel == "ㅊ" }
+                tap(letter.left+letter.width*.5f, letter.bottom-1f)
+                assertEquals(" ", (output.single() as pe.aioo.openmoa.view.message.StringKeyMessage).key)
+                var captured = 0
+                board.targetTap = { _,_,_ -> captured++; true }
+                for (key in board.keys.filter { it.id in setOf(R.id.spaceKey,R.id.enterKey,R.id.iKey) }) {
+                    tap(key.left+key.width*.5f,key.top+key.height*.5f)
+                }
+                assertEquals(3,captured)
+                assertEquals(1,output.size)
+            } finally { ctx.keyboardPreferences.edit().remove(pref).apply() }
         }
     }
 

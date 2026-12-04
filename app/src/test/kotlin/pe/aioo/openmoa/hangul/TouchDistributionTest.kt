@@ -5,6 +5,20 @@ import org.junit.Test
 import pe.aioo.openmoa.stats.*
 
 class TouchDistributionTest {
+    @Test fun eachInputKeepsItsOwnPeakAndRelativeDensity() {
+        val levels = FloatArray(81 * 41)
+        val frequent = TouchDensity(81, 41)
+        repeat(80) { frequent.add(.25f, .5f) }
+        frequent.overlayNormalized(2.0, levels)
+        val rare = TouchDensity(81, 41)
+        repeat(2) { rare.add(.75f, .5f) }
+        rare.add(.75f, 0.75f)
+        rare.overlayNormalized(2.0, levels)
+        assertEquals(1f, levels[20 * 81 + 20], 0f)
+        assertEquals(1f, levels[20 * 81 + 60], 0f)
+        assertEquals(.5f, levels[30 * 81 + 60], .001f)
+    }
+
     @Test fun kernelsConserveMassAtEdgesAndKeepDistinctPeaks() {
         val field = TouchDensity(81, 41)
         repeat(4) { field.add(.25f,.5f) }

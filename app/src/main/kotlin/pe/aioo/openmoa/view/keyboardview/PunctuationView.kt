@@ -2,6 +2,7 @@ package pe.aioo.openmoa.view.keyboardview
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.view.LayoutInflater
 import android.util.AttributeSet
 import androidx.constraintlayout.widget.ConstraintLayout
 import pe.aioo.openmoa.R
@@ -31,10 +32,21 @@ class PunctuationView : ConstraintLayout {
 
     private lateinit var binding: PunctuationViewBinding
     private var page = 0
+    fun setLanguage(english: Boolean) {
+        val caption = if (english) "English" else "한국어"
+        binding.spaceKey.text = caption
+        binding.splitSpaceKey.text = caption
+    }
 
     private fun init() {
-        inflate(context, R.layout.punctuation_view, this)
-        binding = PunctuationViewBinding.bind(this)
+        binding = PunctuationViewBinding.inflate(LayoutInflater.from(context), this, true)
+        binding.hanjaNumberPunctuationKey.contentDescription = "숫자 자판"
+        val digits = listOf(binding.oneKey, binding.twoKey, binding.threeKey, binding.fourKey, binding.fiveKey,
+            binding.sixKey, binding.sevenKey, binding.eightKey, binding.nineKey, binding.zeroKey)
+        for (view in digits) {
+            view.previewsTap = true
+            view.setOnTouchListener(FunctionalKeyTouchListener(context) { StringKeyMessage(view.text.toString()) })
+        }
         setPageOrNextPage(0, true)
         setOnTouchListeners()
     }
@@ -52,10 +64,12 @@ class PunctuationView : ConstraintLayout {
             binding.nKey, binding.mKey,
         ).mapIndexed { index, view ->
             view.text = PUNCTUATION_LIST[page][index]
+            view.contentDescription = view.text
         }
         binding.nextKey.text = resources.getString(
             R.string.key_next_format, page + 1, PUNCTUATION_LIST.size
         )
+        binding.nextKey.contentDescription = binding.nextKey.text
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -92,6 +106,9 @@ class PunctuationView : ConstraintLayout {
                 )
             )
             spaceKey.setOnTouchListener(SimpleKeyTouchListener(context, StringKeyMessage(" ")))
+            splitSpaceKey.setOnTouchListener(
+                SimpleKeyTouchListener(context, StringKeyMessage(" "))
+            )
             arrowKey.setOnTouchListener(
                 SimpleKeyTouchListener(context, SpecialKeyMessage(SpecialKey.ARROW))
             )
@@ -104,9 +121,9 @@ class PunctuationView : ConstraintLayout {
     companion object {
         private val PUNCTUATION_LIST = listOf(
             listOf(
-                "1", "2", "3", "4", "5", "6", "7", "8", "9", "0",
-                "-", "@", "*", "^", ":", ";", "(", ")", "~",
-                "/", "'", "\"", ".", ",", "?", "!",
+                "!", "@", "#", "$", "%", "^", "&", "*", "(", ")",
+                "-", "_", "=", "+", "/", ":", ";", "'", "\"",
+                ",", ".", "?", "~", "<", ">", "|",
             ),
             listOf(
                 "#", "&", "%", "+", "=", "_", "\\", "|", "<", ">",

@@ -9,6 +9,10 @@ import com.google.android.material.color.DynamicColors
 import pe.aioo.openmoa.R
 import pe.aioo.openmoa.view.message.SpecialKey
 
+private var bundledFont: android.graphics.Typeface? = null
+val Context.keyTypeface: android.graphics.Typeface
+    get() = bundledFont ?: android.graphics.Typeface.createFromAsset(assets, "fonts/noto_sans_kr_medium.ttf").also { bundledFont = it }
+
 val Context.keyboardPreferences get() = getSharedPreferences("keyboard", Context.MODE_PRIVATE)
 val Context.keyboardProfile get() = if (resources.configuration.smallestScreenWidthDp >= 600) "wide" else "compact"
 
@@ -21,6 +25,8 @@ internal fun SharedPreferences.holdDelayMs(): Long {
 fun keyboardContext(context: Context): Context =
     if (context.keyboardPreferences.getBoolean("customTheme", false))
         customKeyboardContext(context, context.savedKeyboardColors())
+    else if (context.keyboardPreferences.getBoolean("paperTheme", false))
+        ContextThemeWrapper(context, R.style.Theme_OpenMoa_Paper)
     else keyboardContext(context, context.keyboardPreferences.getBoolean("systemTheme", false))
 
 fun keyboardContext(context: Context, systemTheme: Boolean): Context =
@@ -30,14 +36,29 @@ fun keyboardContext(context: Context, systemTheme: Boolean): Context =
         ContextThemeWrapper(context, R.style.Theme_OpenMoa_Graphite)
     }
 
+// Existing installations keep the key rectangles on which their touch measurements were taken.
+val Context.originalBoardProportions: Boolean get() {
+    val prefs = keyboardPreferences
+    val setting = "originalBoardProportions"
+    if (!prefs.contains(setting)) {
+        val install = packageManager.getPackageInfo(packageName, android.content.pm.PackageManager.PackageInfoFlags.of(0))
+        prefs.edit().putBoolean(setting, install.firstInstallTime < install.lastUpdateTime).apply()
+    }
+    return prefs.getBoolean(setting, false)
+}
+
 fun Context.keyboardHeightPx(profile: String): Int {
     val metrics = resources.displayMetrics
-    val width = if (profile == "wide") metrics.widthPixels * .42f else metrics.widthPixels.toFloat()
-    return kotlin.math.round(minOf(width * .60f, resources.configuration.screenHeightDp * metrics.density * .40f)).toInt()
+    if (originalBoardProportions && !keyboardPreferences.contains("heightDp.$profile")) {
+        val width = if (profile == "wide") metrics.widthPixels * .42f else metrics.widthPixels.toFloat()
+        return kotlin.math.round(minOf(width * .60f, resources.configuration.screenHeightDp * metrics.density * .40f)).toInt()
+    }
+    val height = keyboardPreferences.getInt("heightDp.$profile", 280).coerceIn(220, 320) * metrics.density
+    return kotlin.math.round(minOf(height, resources.configuration.screenHeightDp * metrics.density * .40f)).toInt()
 }
 
 enum class BoardPosition(val label: String) {
-    FULL("전체 폭"), LEFT("왼쪽"), RIGHT("오른쪽"), SPLIT("좌우 분할")
+    FULL("전체 폭"), LEFT("왼쪽"), RIGHT("오른쪽"), SPLIT("좌우 분할"), CENTER("가운데")
 }
 
 fun SharedPreferences.boardPosition(profile: String, language: String): BoardPosition {
@@ -51,7 +72,7 @@ fun SharedPreferences.boardPosition(profile: String, language: String): BoardPos
 }
 
 fun SharedPreferences.boardWidth(profile: String, language: String, position: BoardPosition): Int {
-    val aligned = position == BoardPosition.LEFT || position == BoardPosition.RIGHT
+    val aligned = position == BoardPosition.LEFT || position == BoardPosition.RIGHT || position == BoardPosition.CENTER
     val initial = when {
         profile == "wide" && aligned -> 42
         profile == "wide" && position == BoardPosition.SPLIT -> 88
@@ -72,7 +93,7 @@ enum class KeyDimension(val label: String, val min: Int, val max: Int, val initi
     HEIGHT("높이", 45, 160, 100, "%"),
     X("가로 위치", -80, 80, 0, "dp"),
     Y("세로 위치", -60, 60, 0, "dp"),
-    FONT("글자 크기", 8, 40, 18, "sp")
+    FONT("글자 크기", 8, 40, 18, "dp")
 }
 
 val assignableFunctions = mapOf(
@@ -105,11 +126,8 @@ fun SharedPreferences.swipeAngles(preset: AnglePreset = anglePreset()): SwipeAng
     }
 }
 
-fun SharedPreferences.saveSwipeAngles(angles: SwipeAngles) {
-    val changes = edit().putString("customHand", calibrationHand().name).putString("anglePreset", AnglePreset.CUSTOM.name)
-    angles.directions.indices.forEach { changes.putFloat("angleEnd.$it", angles.end(it).toFloat()) }
-    changes.apply()
-}
+internal fun manualAngleKey(profile: String, hand: AnglePreset) = "manualAngles.$profile.$hand"
+internal fun manualLengthKey(profile: String, hand: AnglePreset) = "manualLength.$profile.$hand"
 
 fun SharedPreferences.calibrationHand(): AnglePreset = when (val preset = anglePreset()) {
     AnglePreset.CUSTOM -> AnglePreset.valueOf(getString("customHand", AnglePreset.BOTH.name)!!)
@@ -117,20 +135,22 @@ fun SharedPreferences.calibrationHand(): AnglePreset = when (val preset = angleP
 }
 
 fun SharedPreferences.keyAngles(profile: String, key: String, hand: AnglePreset = calibrationHand()): SwipeAngles {
-    val stored = getString("calibrated.$profile.$hand.$key", null) ?: getString("calibrated.$profile.$hand.*", null)
+    val stored = getString(manualAngleKey(profile, hand), null) ?: getString("calibrated.$profile.$hand.$key", null)
+        ?: getString("calibrated.$profile.$hand.*", null)
     if (stored != null) return SwipeAngles.fromEnds(stored.split(',').map(String::toDouble).toDoubleArray())
     return swipeAngles(if (hand == calibrationHand()) anglePreset() else hand)
 }
 
 fun SharedPreferences.keyDistance(profile: String, key: String, hand: AnglePreset = calibrationHand()) =
-    getInt("distance.$profile.$hand.$key", getInt("distance.$profile.$hand.*", getInt("gestureDistance", 16)))
+    getInt(manualLengthKey(profile, hand), getInt("distance.$profile.$hand.$key",
+        getInt("distance.$profile.$hand.*", getInt("gestureDistance", 16))))
 
 internal fun Context.keyDistancePx(profile: String, key: String, hand: AnglePreset): Float {
     val prefs = keyboardPreferences
     val metrics = resources.displayMetrics
     val length = prefs.keyDistance(profile, key, hand)
     val scope = "distance.$profile.$hand"
-    if (prefs.contains("$scope.$key") || prefs.contains("$scope.*")) return length * metrics.density
+    if (prefs.contains(manualLengthKey(profile,hand)) || prefs.contains("$scope.$key") || prefs.contains("$scope.*")) return length * metrics.density
     val inches = when (length) {
         10 -> 0.0933f
         16 -> 0.1067f

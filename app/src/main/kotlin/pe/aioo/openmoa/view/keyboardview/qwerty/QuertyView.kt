@@ -86,6 +86,7 @@ class QuertyView : ConstraintLayout {
             binding.nKey, binding.mKey,
         ).map {
             it.apply {
+                previewsTap = true
                 setOnTouchListener(FunctionalKeyTouchListener(context) {
                     val key = text.toString()
                     setShiftStatus(

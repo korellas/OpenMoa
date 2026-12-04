@@ -16,4 +16,22 @@
     <color name="custom_hint_text">#C7C7D2</color>
     <color name="custom_accent">#A9C6FF</color>
 
+    <color name="settings_bg">#F4F3EF</color>
+    <color name="settings_surface">#FFFFFF</color>
+    <color name="settings_ink">#1B1C1E</color>
+    <color name="settings_secondary">#5D6066</color>
+    <color name="settings_border">#D6D3CB</color>
+    <color name="settings_accent">#B54A14</color>
+    <color name="settings_accent_soft">#FBE3D4</color>
+    <color name="settings_error">#B3261E</color>
+    <array name="direction_colors">
+        <item>#284E9A</item>
+        <item>#985119</item>
+        <item>#78429C</item>
+        <item>#3C7332</item>
+        <item>#A83254</item>
+        <item>#087384</item>
+        <item>#806417</item>
+        <item>#535988</item>
+    </array>
 </resources>

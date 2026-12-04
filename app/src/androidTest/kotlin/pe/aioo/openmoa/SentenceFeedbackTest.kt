@@ -16,6 +16,28 @@ import pe.aioo.openmoa.view.ContactBoard
 import pe.aioo.openmoa.view.KeyLayout
 
 class SentenceFeedbackTest {
+    @Test fun olderSpaceCaptionsCompareUsingTheSameKeyAsThePrompt() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = ctx.getSharedPreferences("space_contact_test", 0)
+        val records = SentenceMeasurements(prefs, "history")
+        val rows = listOf(
+            """["띄어쓰기",0.6,0.4,"␣",0.6,0.4]""",
+            """["␣",0.6,0.4,"␣",0.6,0.4]""",
+            """["띄어쓰기",0.6,0.4,null,null,null]""",
+            """["띄어쓰기",0.6,0.4,"ㅍ",0.5,1.1]""",
+            """["ㅍ",0.5,0.9,"␣",0.4,-0.1]"""
+        )
+        try {
+            prefs.edit().putString("sentence.history.touch.0", rows.joinToString("\n"))
+                .putInt("sentence.history.touch.count", rows.size).apply()
+            val contacts = records.contacts()
+            assertEquals(listOf("␣", "␣", "␣", "␣", "ㅍ"), contacts.map { it.key })
+            assertEquals(listOf("␣", "␣", null, "ㅍ", "␣"), contacts.map { it.intended })
+        } finally {
+            records.clear()
+        }
+    }
+
     @Test fun uncertainTouchesOfferATwoKeySentenceAndOnlyVerifiedDataChangesHitTesting() {
         val inst = InstrumentationRegistry.getInstrumentation()
         val ctx = inst.targetContext
@@ -48,7 +70,9 @@ class SentenceFeedbackTest {
             inst.runOnMainSync {
                 val root = result.findViewById<ViewGroup>(android.R.id.content)
                 val board = root.descendants.filterIsInstance<ContactBoard>().single().board
-                val button = root.descendants.filterIsInstance<Button>().single { it.text == "ㄷ · ㅈ 경계 확인 문장" }
+                assertFalse(root.descendants.filterIsInstance<Button>().any { it.text.contains("경계 확인 문장") })
+                root.descendants.filterIsInstance<Button>().single { it.text == "보정 상세 보기" }.performClick()
+                val button = root.descendants.filterIsInstance<Button>().single { it.text == "ㄷ · ㅈ 경계 확인 문장 (선택)" }
                 assertTrue(board.layers.virtual.isEmpty())
                 button.performClick()
                 val challenge = store.getString(challengeKey,null)!!
@@ -101,7 +125,7 @@ class SentenceFeedbackTest {
                 val measurementBoard = ContactBoard(ctx, display, AnglePreset.LEFT, emptyList()).board
                 val tieut = measurementBoard.keys.single { it.defaultLabel == "ㅌ" }
                 PracticeActivity.contact!!.invoke(measurementBoard, tieut.x + tieut.width / 2, tieut.y + 1)
-                PracticeActivity.sample!!.invoke("ㅌ", emptyList(), null, 1f, null)
+                PracticeActivity.sample!!.invoke("ㅌ", emptyList(), null, 1f, null, null)
                 val wrong = records.contacts().single()
                 assertEquals(TouchRole.SIMPLE_CODA, wrong.role)
                 assertTrue(wrong.plainCodaTap)
@@ -110,6 +134,13 @@ class SentenceFeedbackTest {
                 assertEquals(0, stroke.contactIndex)
                 assertEquals("ㄴ", stroke.expectedCoda)
                 assertEquals("ㅌ", stroke.key)
+                input.setText("작은")
+                input.setSelection(input.length())
+                val space = measurementBoard.keys.single { it.id == R.id.spaceKey }
+                PracticeActivity.contact!!.invoke(measurementBoard, space.x + space.width / 2, space.y + space.height / 2)
+                val spaceHit = records.contacts().last()
+                assertEquals(space.defaultLabel, spaceHit.intended)
+                assertEquals(spaceHit.intended, spaceHit.key)
                 records.clear()
                 input.setText("작ㄴ다배 위에서")
                 val marked = input.text.getSpans(0, input.length(), android.text.style.ForegroundColorSpan::class.java)
@@ -140,13 +171,30 @@ class SentenceFeedbackTest {
                 val before = bounds(board())
                 fun status(title: String) = views.descendants.filterIsInstance<TextView>().first { it.text.startsWith("$title   ") }.text.toString()
                 assertTrue(status("타점 보정").contains("추천 대기"))
-                assertTrue(status("긋기 각도 보정").contains("추천 대기"))
+                assertTrue(status("긋기 각도 보정").contains("후보 대기"))
                 assertTrue(views.descendants.filterIsInstance<Button>().none { it.text == "확률 타점 판정 비교" })
                 fun anglePlot() = views.descendants.filterIsInstance<pe.aioo.openmoa.view.CalibrationPlot>().single()
                 assertNotNull(anglePlot().proposed)
                 val heat = views.descendants.filterIsInstance<Switch>().single { it.text == "터치 밀도 히트맵" }
+                val evaluated = requireNotNull(records.shadowEnds)
+                val trainingCount = records.trainingCount
+                records.add(SentenceStroke('가', "ㄱ", "ㅡ", listOf(24.0), 17f,
+                    expectedTap = false, shadowVowel = "ㅏ"))
                 heat.performClick()
+                views.descendants.filterIsInstance<Button>().single { it.text == "보정 상세 보기" }.performClick()
+                views.descendants.filterIsInstance<Button>().single { it.text == "보정 상세 접기" }.performClick()
+                assertEquals(trainingCount, records.trainingCount)
+                assertEquals(evaluated, records.shadowEnds)
+                assertTrue(views.descendants.filterIsInstance<TextView>().any {
+                    it.text.contains("후속 문장 모음 1회") && it.text.contains("회복 1회 · 새 오타 0회")
+                })
                 assertFalse(views.descendants.filterIsInstance<ContactBoard>().single().heatmap)
+                views.descendants.filterIsInstance<Button>().single { it.text == "왼손용 · 공통 측정 각도 적용" }.performClick()
+                assertEquals(evaluated, prefs.getString("calibrated.$scope.*", null))
+                views.descendants.filterIsInstance<Button>().single { it.text == "공통 이전 각도로 되돌리기" }.performClick()
+                assertFalse(prefs.contains("calibrated.$scope.*"))
+                views.descendants.filterIsInstance<Button>().single { it.text == "왼손용 · 공통 측정 각도 적용" }.performClick()
+                assertFalse(prefs.contains("distance.$scope.*"))
                 val apply = views.descendants.filterIsInstance<Button>().single { it.text.startsWith("왼손용에 적용") }
                 assertTrue(apply.text.contains("터치 경계"))
                 apply.performClick()
@@ -175,11 +223,15 @@ class SentenceFeedbackTest {
                 val h = preview.board.height
                 preview.layout(0, 0, w, h)
                 probe(preview, before.right + .5f, before.exactCenterY())
-                assertTrue(views.descendants.filterIsInstance<TextView>().any { it.text.startsWith("처음 누른 키 ㅈ") })
-                val wheel = anglePlot()
-                wheel.layout(0, 0, 200, 200)
-                probe(wheel, 170f, 100f)
-                assertTrue(views.descendants.filterIsInstance<TextView>().any { it.text.startsWith("0.0° → → ㅏ") })
+                assertTrue(views.descendants.filterIsInstance<TextView>().any { it.text.startsWith("표시된 키 ㄷ · 일반 입력 ㅈ") })
+                assertEquals("ㄷ", preview.selectedKey)
+                val plot = anglePlot()
+                plot.layout(0, 0, 800, 400)
+                val axis = pe.aioo.openmoa.view.AngleAxis(plot.width,plot.resources.displayMetrics.density)
+                probe(plot, axis.x(90.0), 100f)
+                assertTrue(views.descendants.filterIsInstance<TextView>().any { it.text.startsWith("90.0° → → ㅏ") })
+                views.descendants.filterIsInstance<Button>().single { it.text == "전체 키 보기" }.performClick()
+                assertNull(preview.selectedKey)
                 assertFalse(prefs.contains("distance.$display.RIGHT.*"))
                 result.finish()
             }

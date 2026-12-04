@@ -21,6 +21,11 @@ class SwipeAngles(rotation: Int = 0, cardinalWidth: Int = 45) {
         return (2 * i + if (clockwiseHalf) 4 else 3) % 16
     }
 
+    internal fun encodedEnds() = ends.joinToString(",")
+    internal fun sectorEdges() = DoubleArray(ends.size * 2) { i ->
+        if (i % 2 == 0) end(i / 2) else split(i / 2)
+    }
+
     fun end(i: Int) = ends[i]
     private fun start(i: Int) = ends[(i + ends.lastIndex) % ends.size]
     fun width(i: Int) = wrap(end(i) - start(i))

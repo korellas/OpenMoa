@@ -10,7 +10,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.*
 import pe.aioo.openmoa.config.*
-import pe.aioo.openmoa.stats.ContactBoundary
 import pe.aioo.openmoa.hangul.SwipeAngles
 import kotlin.math.*
 
@@ -51,95 +50,87 @@ class MoaSettingsActivity : KeyboardSettingsScreen() {
             setOnClickListener { if (anglePage) { anglePage = false; render() } else finish() }
         }, dp(48), dp(52))
         header.addView(TextView(this).apply {
-            text = if (anglePage) "긋기 각도" else "모아키 설정"
+            text = if (anglePage) "수동 각도 조절" else "입력 손과 수동 보정"
             textSize = 23f
             setPadding(dp(12), 0, 0, 0)
         })
-        val preset = prefs.anglePreset()
-        val scope = "$keyboardProfile.${prefs.calibrationHand()}"
-        val angleKey = "calibrated.$scope.*"
-        val lengthKey = "distance.$scope.*"
-        if (!anglePage) {
-            val lengths = mapOf(10 to "짧게", 16 to "일반", 24 to "길게")
-            val distance = prefs.keyDistance(keyboardProfile, "*")
-            val distanceDp = keyDistanceDp(keyboardProfile, "*", prefs.calibrationHand()).roundToInt()
-            fun option(title: String, value: String, click: () -> Unit) {
-                column.addView(Button(this).apply {
-                    text = "$title   ·   $value"
-                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                    setPadding(dp(20), 0, dp(20), 0)
-                    setOnClickListener { click() }
-                }, -1, dp(64))
+        val hand = prefs.calibrationHand()
+        val profile = keyboardProfile
+        val scope = "$profile.$hand"
+        val manualAngle = manualAngleKey(profile, hand)
+        val manualLength = manualLengthKey(profile, hand)
+        fun option(title: String, click: () -> Unit) {
+            column.addView(Button(this).apply { text = title; setOnClickListener { click() } }, -1, -2)
+        }
+        if (anglePage) {
+            column.addView(TextView(this).apply { text = "${hand.label} · 경계점을 끌어서 조절하세요." })
+            val angles = prefs.keyAngles(profile, "*")
+            column.addView(AngleWheel(this, angles), -1, dp(256))
+            option("수동 각도 적용") {
+                prefs.edit().putString(manualAngle, angles.directions.indices.joinToString(",") { angles.end(it).toString() }).apply()
+                anglePage = false
+                render()
             }
-            option("긋기 각도", preset.label + if (prefs.contains(angleKey)) " · 문장 보정 적용 중" else "") { anglePage = true; render() }
-            option("긋기 길이", "$distanceDp dp · " + if (prefs.contains(lengthKey)) "문장 보정 적용 중" else (lengths[distance] ?: "직접 설정")) {
-                AlertDialog.Builder(this).setTitle("긋기 길이")
-                    .setSingleChoiceItems(lengths.values.toTypedArray(), lengths.keys.indexOf(distance)) { dialog, i ->
-                        prefs.edit().remove(lengthKey).putInt("gestureDistance", lengths.keys.elementAt(i)).apply()
-                        dialog.dismiss()
-                        render()
-                    }.show()
-            }
-            val boundary = ContactBoundary.read(prefs, scope)
-            val grid = pe.aioo.openmoa.stats.GridShift.decode(prefs.getString("touchGrid.$scope", null))
-            val correction = grid?.let { "격자 가로 ${it.x}% · 세로 ${it.y}% 적용 중" }
-                ?: boundary?.let { "터치 경계 ${it.donor} → ${it.target} ${it.percent}% 저장됨" } ?: "터치 경계 기본값"
-            val live = pe.aioo.openmoa.view.ContactBoard(this,keyboardProfile,prefs.calibrationHand(),emptyList()).board.layers
-            val touchSummary = if (live.visible.isEmpty() && live.virtual.isEmpty()) correction
-                else "보이는 경계 ${live.visible.size}곳 · 키별 판정 ${live.virtual.size}곳 적용 중"
-            option("문장 측정 결과", touchSummary) {
-                startActivity(android.content.Intent(this, PracticeActivity::class.java).putExtra("showResult", true))
-            }
-            val perKey = "ㅃㅉㄸㄲㅆㅂㅈㄷㄱㅅㅁㄴㅇㄹㅎㅋㅌㅊㅍ".filter { prefs.contains("calibrated.$scope.$it") || prefs.contains("distance.$scope.$it") }
-            if (perKey.isNotEmpty()) column.addView(TextView(this).apply {
-                text = "키별 보정 우선 적용 · " + perKey.toList().joinToString(" ")
-            })
             return
         }
-        val group = RadioGroup(this)
-        val buttons = AnglePreset.values().associateWith { choice ->
-            RadioButton(this).apply { id = View.generateViewId(); text = choice.label; minHeight = dp(44) }
+        val hands = listOf(AnglePreset.LEFT, AnglePreset.BOTH, AnglePreset.RIGHT)
+        option("입력에 쓰는 손 · ${hand.label}") {
+            AlertDialog.Builder(this).setTitle("입력에 쓰는 손")
+                .setSingleChoiceItems(hands.map { it.label }.toTypedArray(), hands.indexOf(hand)) { dialog, i ->
+                    if (hands[i] != hand) prefs.edit().putString("anglePreset",hands[i].name).apply()
+                    dialog.dismiss(); render()
+                }.show()
         }
-        val wheel = AngleWheel(this, prefs.keyAngles(keyboardProfile, "*")) { angles ->
-            prefs.edit().remove(angleKey).apply()
-            prefs.saveSwipeAngles(angles)
-            group.check(buttons.getValue(AnglePreset.CUSTOM).id)
+        fun source(manual: String, measured: String, legacy: Boolean): String = when {
+            prefs.contains(manual) -> "수동 적용 중"
+            prefs.contains("$measured.$scope.*") -> "측정값"
+            legacy -> "기존 설정"
+            else -> "손 기본값"
         }
-        val wide = resources.configuration.screenWidthDp >= 600
-        val workspace = LinearLayout(this).apply {
-            orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            column.addView(this, -1, -2)
-        }
-        workspace.addView(wheel, LinearLayout.LayoutParams(if (wide) 0 else -1, dp(if (wide) 300 else 248), if (wide) 1f else 0f))
-        val options = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-        }
-        workspace.addView(options, LinearLayout.LayoutParams(if (wide) 0 else -1, -2, if (wide) 1f else 0f))
-        options.addView(TextView(this).apply { text = "경계점을 끌어 모음 범위를 조절하세요. 가운데에서 그으면 판정을 시험할 수 있습니다." })
-        options.addView(Button(this).apply {
-            text = "입력 각도 측정"
-            setOnClickListener { startActivity(android.content.Intent(context, PracticeActivity::class.java)) }
+        val angleSource = source(manualAngle,"calibrated",prefs.anglePreset() == AnglePreset.CUSTOM)
+        val lengthSource = source(manualLength,"distance",prefs.contains("gestureDistance"))
+        val length = keyDistanceDp(profile,"*",hand).roundToInt()
+        column.addView(TextView(this).apply {
+            text = "공통 각도 · $angleSource\n공통 길이 · $length dp ($lengthSource)"
+            textSize = 17f; setPadding(dp(8),dp(14),dp(8),dp(14))
         })
-        options.addView(group)
-        for ((choice, button) in buttons) {
-            group.addView(button)
-            button.setOnClickListener {
-                val change = prefs.edit().putString("anglePreset", choice.name)
-                if (choice == AnglePreset.CUSTOM) change.putString("customHand", prefs.calibrationHand().name)
-                change.apply()
-                wheel.angles = prefs.keyAngles(keyboardProfile, "*")
-                wheel.invalidate()
-            }
+        option("입력 보정 상태") {
+            startActivity(android.content.Intent(this, PracticeActivity::class.java).putExtra("showResult", true))
         }
-        group.check(buttons.getValue(preset).id)
+        column.addView(TextView(this).apply {
+            text = "수동 설정은 이 화면·이 손의 모든 자음에 우선 적용됩니다."
+            setPadding(dp(8),dp(16),dp(8),dp(4))
+        })
+        option("각도 직접 조절") { anglePage = true; render() }
+        if (prefs.contains(manualAngle)) option("수동 각도 해제") { prefs.edit().remove(manualAngle).apply(); render() }
+        option("길이 직접 조절") {
+            val field = EditText(this).apply {
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                setSingleLine(); setText(length.toString()); selectAll()
+            }
+            val dialog = AlertDialog.Builder(this).setTitle("긋기 길이 (dp)").setView(field)
+                .setNegativeButton("취소",null).setPositiveButton("수동 길이 적용",null).create()
+            dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val value = field.text.toString().toIntOrNull()
+                if (value == null || value < 1) field.error = "1 이상의 정수를 입력하세요"
+                else { prefs.edit().putInt(manualLength,value).apply(); dialog.dismiss(); render() }
+            } }
+            dialog.show()
+        }
+        if (prefs.contains(manualLength)) option("수동 길이 해제") { prefs.edit().remove(manualLength).apply(); render() }
+
     }
 }
 
-private class AngleWheel(context: Context, var angles: SwipeAngles, val save: (SwipeAngles) -> Unit) : View(context) {
+private class AngleWheel(context: Context, val angles: SwipeAngles) : View(context) {
     private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
-    private val accent = 0xff81a7ff.toInt()
+    private val accent = context.getColor(R.color.settings_accent)
+    private val activeSurface = context.getColor(R.color.settings_accent_soft)
+    private val surface = context.getColor(R.color.settings_surface)
+    private val background = context.getColor(R.color.settings_bg)
+    private val border = context.getColor(R.color.settings_border)
+    private val ink = context.getColor(R.color.settings_ink)
+    private val secondary = context.getColor(R.color.settings_secondary)
     private val density = resources.displayMetrics.density
     private val radius get() = min(width, height) * .40f
     private val cx get() = width / 2f
@@ -159,21 +150,21 @@ private class AngleWheel(context: Context, var angles: SwipeAngles, val save: (S
         for ((i, direction) in angles.directions.withIndex()) {
             val end = angles.end(i)
             val span = angles.width(i)
-            pen.color = if (direction == active) 0xff324463.toInt() else if (i % 2 == 0) 0xff252831.toInt() else 0xff1c1e24.toInt()
+            pen.color = if (direction == active) activeSurface else if (i % 2 == 0) surface else background
             canvas.drawArc(cx-ring, cy-ring, cx+ring, cy+ring, (end-span).toFloat(), span.toFloat(), true, pen)
         }
         for ((i, direction) in angles.directions.withIndex()) {
             val end = angles.end(i)
             val middle = angles.center(i)
-            pen.color = 0xff545965.toInt()
+            pen.color = border
             pen.strokeWidth = density
             canvas.drawLine(cx, cy, x(end, ring), y(end, ring), pen)
-            pen.color = if (i == handle) -1 else accent
+            pen.color = if (i == handle) ink else accent
             canvas.drawCircle(x(end, ring), y(end, ring), 5.5f*density, pen)
-            pen.color = -1
+            pen.color = ink
             pen.textSize = 14*density
             canvas.drawText(direction.label, x(middle, ring*.68f), y(middle, ring*.68f), pen)
-            pen.color = 0xffc1c7d4.toInt()
+            pen.color = secondary
             pen.textSize = 10*density
             canvas.drawText("${angles.width(i).roundToInt()}°", x(middle, ring*.68f), y(middle, ring*.68f)+12*density, pen)
         }
@@ -198,7 +189,6 @@ private class AngleWheel(context: Context, var angles: SwipeAngles, val save: (S
                 if (handle >= 0) {
                     if (event.actionMasked == MotionEvent.ACTION_UP) {
                         angles.move(handle, angle)
-                        if (abs(angles.end(handle)-original) > .01) save(angles)
                     } else angles.move(handle, original)
                 }
                 handle = -1
