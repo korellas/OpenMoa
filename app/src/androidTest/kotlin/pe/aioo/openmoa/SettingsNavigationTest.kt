@@ -11,6 +11,7 @@ import org.junit.Test
 import pe.aioo.openmoa.config.KeyDimension
 import pe.aioo.openmoa.config.keyboardPreferences
 import pe.aioo.openmoa.view.ContactBoard
+import pe.aioo.openmoa.stats.KeyContact
 import pe.aioo.openmoa.stats.DensityMap
 import pe.aioo.openmoa.view.EditableKey
 
@@ -48,6 +49,7 @@ class SettingsNavigationTest {
                     val map = activity.map()
                     assertTrue(map.isShown && map.ordinary)
                     assertEquals(7L, map.ordinaryCount("ㄷ"))
+                    assertEquals(7L, map.touchCounts()["ㄷ"])
                     assertTrue(map.contentDescription.contains("평소 입력 지도"))
                     val key = map.board.keys.single { it.defaultLabel == "ㄷ" }
                     assertEquals("ㅇ", map.board.resolvedKey(key.x + key.width / 2f, key.y + key.height / 2f)?.defaultLabel)
@@ -64,6 +66,19 @@ class SettingsNavigationTest {
                         edit.apply()
                     }
                 }
+            }
+        }
+    }
+
+    @Test fun measuredFrequencyUsesTheHitEvenWhenThePromptAskedForAnotherKey() {
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val home = activity.findViewById<android.view.ViewGroup>(android.R.id.content)
+                    .descendants.filterIsInstance<ContactBoard>().single()
+                val misses = List(4) { KeyContact("ㄷ", .5f, .5f, "ㅈ", null, null) }
+                val hit = KeyContact("ㅈ", .5f, .5f, "ㅈ", .5f, .5f)
+                val map = ContactBoard(activity, home.board.profile, home.board.inputHand, misses + hit, groupByTarget = false)
+                assertEquals(mapOf("ㄷ" to 4L, "ㅈ" to 1L), map.touchCounts())
             }
         }
     }

@@ -19,7 +19,8 @@ import pe.aioo.openmoa.stats.TouchDensity
 import pe.aioo.openmoa.stats.KeyContact
 import kotlin.math.roundToInt
 
-internal class ContactBoard(context: Context, profile: String, hand: AnglePreset, rawContacts: List<KeyContact>) :
+internal class ContactBoard(context: Context, profile: String, hand: AnglePreset, rawContacts: List<KeyContact>,
+                            private val groupByTarget: Boolean = true) :
     KeyboardThumbnail(keyboardContext(context), R.layout.open_moa_view, profile) {
     private val pen = Paint(Paint.ANTI_ALIAS_FLAG)
     private val density = resources.displayMetrics.density
@@ -152,7 +153,8 @@ internal class ContactBoard(context: Context, profile: String, hand: AnglePreset
     private val pointsByKey by lazy {
         val labels = board.keys.associate { it.contentDescription?.toString() to it.defaultLabel }
         points.groupBy { (contact, _, _) ->
-            val key = contact.intended ?: contact.physical?.key ?: contact.key
+            val hit = contact.physical?.key ?: contact.key
+            val key = if (groupByTarget) contact.intended ?: hit else hit
             labels[key] ?: key
         }
     }
@@ -166,6 +168,12 @@ internal class ContactBoard(context: Context, profile: String, hand: AnglePreset
     }
     fun ordinaryCount(key: String? = null) = ordinaryBins.entries.sumOf { (view, bins) ->
         if (key == null || view.defaultLabel == key) bins.sum() else 0L
+    }
+
+    fun touchCounts(): Map<String, Long> = if (ordinary) {
+        ordinaryBins.entries.associate { (key, bins) -> key.defaultLabel to bins.sum() }
+    } else buildMap {
+        for ((key, samples) in pointsByKey) if (key != null) put(key, samples.size.toLong())
     }
 
     private fun texture(key: String?, ordinaryInput: Boolean): Bitmap {

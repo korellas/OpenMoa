@@ -1073,7 +1073,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
             val n = board.ordinaryCount()
             if (n == 0L) return if (keyboardPreferences.getBoolean("statistics", false))
                 "이 손과 배치로 다른 앱에서 입력하면 타점이 쌓입니다."
-                else "평소 타점을 모으려면 설정의 ‘평소 입력 통계 저장’을 켜세요."
+                else "평소 타점을 모으려면 설정의 ‘평소 입력 통계 수집’을 켜세요."
             return "평소 타점 ${n}회 · 키마다 가장 자주 누른 위치가 노란색입니다."
         }
         val probe = label(mapHint(), 14f)
@@ -1680,7 +1680,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
         val contacts = measurements.contacts()
         label(if (intent.getBooleanExtra("showResult", false)) "입력 보정 상태" else "문장 입력 측정 결과", 25f)
         val display = if (keyboardProfile == "wide") "펼친 화면" else "커버 · 일반 화면"
-        label("$display · ${hand.label} · 누적 ${data.size}회", 17f)
+        label("$display · ${hand.label} · 입력 동작 ${data.size}회", 17f)
         if (reportDetails) action("이 손의 측정 데이터 저장 · JSON") {
             exportProfile = keyboardProfile
             exportHand = hand

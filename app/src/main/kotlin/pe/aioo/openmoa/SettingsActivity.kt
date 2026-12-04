@@ -35,12 +35,12 @@ class SettingsActivity : KeyboardSettingsScreen() {
     private lateinit var controls: LinearLayout
     private var language = "ko"
     private var profile = "compact"
-    private enum class Section(val title: String, val summary: String) {
-        INPUT("입력 옵션", "자동 대문자, 길게 누르기, 입력 미리보기"),
-        BOARD("자판 편집", "한글·영문 키, 배치와 높이"),
-        THEME("테마", "자판 모양과 색상"),
-        CLIPS("클립보드", "기록 저장 및 삭제"),
-        ACCURACY("입력 보정 및 통계", "사용 중인 보정, 입력 기록과 측정")
+    private enum class Section(val title: String, val summary: String, val shortcut: String) {
+        INPUT("입력 옵션", "자동 대문자, 길게 누르기, 입력 미리보기", "입력"),
+        BOARD("자판 편집", "한글·영문 키, 배치와 높이", "자판"),
+        THEME("테마", "자판 모양과 색상", "테마"),
+        CLIPS("클립보드", "기록 저장 및 삭제", "클립보드"),
+        ACCURACY("입력 보정 및 통계", "사용 중인 보정, 입력 기록과 측정", "보정")
     }
     private var section = Section.ACCURACY
     private var ordinarySource: Boolean? = null
@@ -323,7 +323,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
             return
         }
         if (wide) shell.orientation = LinearLayout.HORIZONTAL
-        val home = pane(shell, "home", if (wide) dp(248) else -1, -1, 0f)
+        val home = pane(shell, "home", if (wide) dp(248) else -1, if (wide) -1 else 0, if (wide) 0f else 1f)
         pageTitle(home, "한획 설정")
         setupPanel = settingGroup(home)
         refreshSetup()
@@ -342,9 +342,27 @@ class SettingsActivity : KeyboardSettingsScreen() {
         } else {
             page = home
             touchOverview()
+            val anchors = mutableMapOf<String, View>("지도" to home)
             for (entry in Section.entries) {
-                heading(page, entry.title)
+                anchors[entry.shortcut] = heading(page, entry.title)
                 sectionContent(entry)
+            }
+            val bar = HorizontalScrollView(this).apply { isFillViewport = true }
+            shell.addView(bar, -1, -2)
+            val links = LinearLayout(this)
+            bar.addView(links)
+            for ((name, target) in anchors) {
+                val link = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+                    text = name
+                    textSize = 14f
+                    minWidth = dp(48)
+                    minimumWidth = dp(48)
+                    minHeight = dp(48)
+                    setPadding(dp(6), 0, dp(6), 0)
+                    contentDescription = "$name 바로가기"
+                    setOnClickListener { scrollViews.getValue("home").scrollTo(0, target.top) }
+                }
+                links.addView(link, LinearLayout.LayoutParams(-2, -2, 1f))
             }
         }
     }
@@ -363,7 +381,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
         val display = keyboardProfile
         val hand = prefs.calibrationHand()
         val records = SentenceMeasurements(getSharedPreferences("practice_samples", MODE_PRIVATE), "$display.$hand")
-        val map = ContactBoard(this, display, hand, records.contacts())
+        val map = ContactBoard(this, display, hand, records.contacts(), groupByTarget = false)
         val board = map.board
         val source = when {
             board.ordinaryMap != null -> "평소 입력 지도"
@@ -373,10 +391,11 @@ class SettingsActivity : KeyboardSettingsScreen() {
             else -> "기본 키 경계"
         }
         heading(page, "현재 적용된 경계")
-        page.addView(TextView(this).apply { text = "${profileName(display)} · ${hand.label} · $source" })
+        page.addView(TextView(this).apply { text = "$source 적용 중 · ${profileName(display)} · 보정 손 ${hand.label}" })
         val ordinary = map.ordinaryCount()
         val measured = map.plottedCount
         map.ordinary = ordinarySource ?: (ordinary > 0 || measured == 0)
+        page.addView(TextView(this).apply { text = "표시할 타점" })
         val sources = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
         page.addView(sources)
         page.addView(map, -1, -2)
@@ -388,7 +407,12 @@ class SettingsActivity : KeyboardSettingsScreen() {
         fun legend() = when {
             map.ordinary && ordinary == 0L -> "이 손과 현재 배치의 평소 입력 타점은 0회입니다. 선은 현재 판정 경계입니다."
             !map.ordinary && measured == 0 -> "이 화면과 손으로 측정한 문장 타점은 0회입니다. 선은 현재 판정 경계입니다."
-            else -> "선은 현재 판정 경계, 노란색은 각 키에서 자주 누른 위치입니다."
+            else -> {
+                val top = map.touchCounts().filterValues { it > 0 }.entries.sortedByDescending { it.value }.take(3)
+                val counts = top.joinToString(" · ") { "${it.key} ${it.value}회" }
+                listOfNotNull(counts.takeIf { it.isNotEmpty() }?.let { "자주 누른 키   $it" },
+                    "선은 판정 경계입니다. 노란색은 각 키 안에서 타점이 몰린 곳입니다. 키를 눌러 판정과 횟수를 확인하세요.").joinToString("\n")
+            }
         }
         hint.text = legend()
         lateinit var allKeys: Button
@@ -429,7 +453,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
             map.clearSelection()
             hint.text = legend()
         }
-        toggle(page, "평소 입력 통계 저장", prefs.getBoolean("statistics", false)) {
+        toggle(page, "평소 입력 통계 수집", prefs.getBoolean("statistics", false)) {
             prefs.edit().putBoolean("statistics", it).apply()
         }
         button(page, "측정 결과와 보정 조정") {
