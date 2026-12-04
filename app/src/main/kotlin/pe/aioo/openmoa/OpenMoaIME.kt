@@ -61,6 +61,8 @@ class OpenMoaIME : InputMethodService() {
     private val otpEngine by lazy { ClipboardOtp(applicationContext) }
     private val otpWorker = Executors.newSingleThreadExecutor()
     private var otpTask: Future<*>? = null
+    private val otpHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val expireOtp = Runnable { renderClipboardOtp() }
     private var otpSupported = false
     private var otpViewActive = false
     private var otpClip: ClipboardHistory.Clip? = null
@@ -79,9 +81,12 @@ class OpenMoaIME : InputMethodService() {
         clipboardHistory.capture(InputStatistics.allowed(info)) { insertPanel?.refreshClips() }
     }
 
+    private fun otpRemaining(clip: ClipboardHistory.Clip?) =
+        ClipboardOtp.remainingMillis(clip?.time ?: 0, System.currentTimeMillis())
+
     private fun refreshClipboardOtp() {
         if (!otpSupported || !otpViewActive) return
-        val clip = clipboardHistory.current(textOnly = true)
+        val clip = clipboardHistory.current(textOnly = true)?.takeIf { otpRemaining(it) > 0 }
         if (clip == otpClip) {
             renderClipboardOtp()
             return
@@ -111,7 +116,9 @@ class OpenMoaIME : InputMethodService() {
     private fun renderClipboardOtp() {
         if (!::binding.isInitialized) return
         val group = binding.clipboardOtpGroup
-        val codes = if (otpViewActive && otpCodes.isNotEmpty()) {
+        otpHandler.removeCallbacks(expireOtp)
+        val remaining = otpRemaining(otpClip)
+        val codes = if (otpViewActive && remaining > 0 && otpCodes.isNotEmpty()) {
             val existing = if (InputStatistics.allowed(currentInputEditorInfo)) {
                 currentInputConnection?.getExtractedText(ExtractedTextRequest(), 0)?.text
             } else null
@@ -123,15 +130,17 @@ class OpenMoaIME : InputMethodService() {
             for (code in codes) {
                 group.addView(Button(group.context).apply {
                     text = getString(R.string.clipboard_otp, code)
-                    minHeight = 0
-                    minimumHeight = 0
-                    setTextColor(MaterialColors.getColor(this, R.attr.keyForeground))
-                    setBackgroundResource(R.drawable.selector_key_background)
-                    setPadding(toDp(8), 0, toDp(8), 0)
+                    minHeight = toDp(48)
+                    textSize = 18f
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setTextColor(MaterialColors.getColor(this, R.attr.enterInk))
+                    backgroundTintList = android.content.res.ColorStateList.valueOf(
+                        MaterialColors.getColor(this, R.attr.enterSurface))
+                    setPadding(toDp(16), 0, toDp(16), 0)
                     setOnClickListener {
                         if (!otpViewActive || !isInputViewShown || code !in otpCodes || code in insertedOtpCodes)
                             return@setOnClickListener
-                        if (clipboardHistory.current(textOnly = true) != otpClip) {
+                        if (otpRemaining(otpClip) == 0L || clipboardHistory.current(textOnly = true) != otpClip) {
                             refreshClipboardOtp()
                             return@setOnClickListener
                         }
@@ -146,8 +155,9 @@ class OpenMoaIME : InputMethodService() {
                 })
             }
         }
-        binding.suggestionStripLayout.visibility =
-            if (codes.isNotEmpty() || inlineSuggestionsPresent) View.VISIBLE else View.GONE
+        if (codes.isNotEmpty()) otpHandler.postDelayed(expireOtp, remaining)
+        binding.clipboardOtpScroll.visibility = if (codes.isNotEmpty()) View.VISIBLE else View.GONE
+        binding.suggestionStripLayout.visibility = if (inlineSuggestionsPresent) View.VISIBLE else View.GONE
     }
 
     private fun commitImage(connection: android.view.inputmethod.InputConnection, uri: android.net.Uri, mime: String): Boolean {
@@ -807,6 +817,7 @@ class OpenMoaIME : InputMethodService() {
         otpViewActive = false
         otpClip = null
         otpCodes = emptyList()
+        otpHandler.removeCallbacks(expireOtp)
         otpWorker.shutdownNow()
         clipboardHistory.manager.removePrimaryClipChangedListener(clipListener)
         keyboardPreferences.unregisterOnSharedPreferenceChangeListener(preferenceListener)

@@ -42,6 +42,13 @@ internal class ClipboardOtp(private val context: Context) {
     }
 
     companion object {
+        private const val DISPLAY_WINDOW_MS = 10 * 60_000L
+
+        internal fun remainingMillis(copiedAt: Long, now: Long): Long {
+            if (copiedAt <= 0 || copiedAt > now) return 0
+            return (DISPLAY_WINDOW_MS - (now - copiedAt)).coerceAtLeast(0)
+        }
+
         internal fun verifiedCodes(text: String, types: List<String>, values: List<String>): List<String> =
             types.zip(values).filter { (kind, value) ->
                 kind == "VERIFICATION_CODE" && value.length in 4..8 &&

@@ -4,6 +4,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ClipboardOtpTest {
+    @Test fun suggestionsExpireTenMinutesAfterCopying() {
+        val copied = 1_000_000L
+        assertEquals(600_000L, ClipboardOtp.remainingMillis(copied, copied))
+        assertEquals(1L, ClipboardOtp.remainingMillis(copied, copied + 599_999))
+        assertEquals(0L, ClipboardOtp.remainingMillis(copied, copied + 600_000))
+        assertEquals(0L, ClipboardOtp.remainingMillis(copied, copied + 700_000))
+        assertEquals(0L, ClipboardOtp.remainingMillis(0, copied))
+        assertEquals(0L, ClipboardOtp.remainingMillis(copied + 1, copied))
+    }
+
     @Test fun keepsOriginalDigitsAndOrderFromConfirmedServiceResults() {
         val type = "VERIFICATION_CODE"
         assertEquals(

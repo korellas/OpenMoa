@@ -7,6 +7,22 @@
     android:padding="@dimen/keyboard_legacy_padding"
     style="@style/KeyboardStyle">
 
+    <HorizontalScrollView
+        android:id="@+id/clipboardOtpScroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fillViewport="true"
+        android:scrollbars="none"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/clipboardOtpGroup"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+
     <LinearLayout
         android:id="@+id/suggestionStripLayout"
         android:layout_width="match_parent"
@@ -14,12 +30,6 @@
         android:layout_marginBottom="4dp"
         android:orientation="horizontal"
         android:visibility="gone">
-
-        <LinearLayout
-            android:id="@+id/clipboardOtpGroup"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:orientation="horizontal" />
 
         <com.google.android.material.chip.ChipGroup
             android:id="@+id/suggestionStripStartChipGroup"
