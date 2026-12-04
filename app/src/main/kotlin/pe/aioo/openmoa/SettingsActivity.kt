@@ -33,12 +33,23 @@ class SettingsActivity : KeyboardSettingsScreen() {
     private lateinit var controls: LinearLayout
     private var language = "ko"
     private var profile = "compact"
-    private var themesExpanded = false
-    private var homeSection = "자판"
+    private enum class Section(val title: String, val summary: String) {
+        INPUT("입력 옵션", "자동 대문자, 길게 누르기, 입력 미리보기"),
+        BOARD("자판 편집", "한글·영문 키, 배치와 높이"),
+        THEME("테마", "자판 모양과 색상"),
+        CLIPS("클립보드", "기록 저장 및 삭제"),
+        ACCURACY("입력 보정 및 통계", "사용 중인 보정, 입력 기록과 측정")
+    }
+    private var section: Section? = null
+    private var setupPanel: LinearLayout? = null
+    private var lastSetupLabel: String? = null
+    private val scrollPositions = Bundle()
+    private val scrollViews = mutableMapOf<String, ScrollView>()
     private var sampleText = ""
     private var themeEditor: KeyboardThemeEditor? = null
     private var editor = false
-    private var undo: (() -> Unit)? = null
+    private var undo: Bundle? = null
+    private var undoKey = View.NO_ID
     private var undoButton: Button? = null
     private var field = KeyDimension.WIDTH
     private val accent get() = getColor(R.color.settings_accent)
@@ -53,8 +64,10 @@ class SettingsActivity : KeyboardSettingsScreen() {
         selected = state?.getInt("selected") ?: View.NO_ID
         editor = state?.getBoolean("editor") ?: false
         field = KeyDimension.valueOf(state?.getString("field") ?: KeyDimension.WIDTH.name)
-        themesExpanded = state?.getBoolean("themesExpanded") ?: false
-        homeSection = state?.getString("homeSection") ?: "자판"
+        section = Section.entries.find { it.name == state?.getString("section") }
+        state?.getBundle("scroll")?.let(scrollPositions::putAll)
+        undo = state?.getBundle("undo")
+        undoKey = state?.getInt("undoKey", View.NO_ID) ?: View.NO_ID
         val draft = state?.getBundle("themeDraft")
         if (draft == null) render() else showThemeEditor(draft)
     }
@@ -63,8 +76,11 @@ class SettingsActivity : KeyboardSettingsScreen() {
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
         themeEditor?.let { out.putBundle("themeDraft", it.draftState()) }
-        out.putBoolean("themesExpanded", themesExpanded)
-        out.putString("homeSection", homeSection)
+        rememberScroll()
+        out.putBundle("scroll", scrollPositions)
+        out.putString("section", section?.name)
+        out.putBundle("undo", undo)
+        out.putInt("undoKey", undoKey)
         out.putString("language", language)
         out.putString("profile", profile)
         out.putString("sampleText", sampleText)
@@ -81,7 +97,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
         parent.addView(this)
     }
 
-    private fun button(parent: LinearLayout, label: String, icon: Int = 0, action: () -> Unit) {
+    private fun button(parent: LinearLayout, label: String, icon: Int = 0, action: () -> Unit): Button {
         val item = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
             isAllCaps = false
             text = label
@@ -105,6 +121,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
         parent.addView(item, LinearLayout.LayoutParams(if (vertical) -1 else -2, -2).apply {
             setMargins(dp(2), dp(2), dp(2), dp(2))
         })
+        return item
     }
 
     private fun choices(title: String, items: List<String>, current: Int, choose: (Int) -> Unit) {
@@ -144,169 +161,304 @@ class SettingsActivity : KeyboardSettingsScreen() {
         })
     }
 
+    private val wide get() = resources.configuration.screenWidthDp >= 600
+
+    private fun rememberScroll() {
+        for ((key, view) in scrollViews) scrollPositions.putInt(key, view.scrollY)
+    }
+
+    private fun backToParent() {
+        when {
+            themeEditor != null -> themeEditor = null
+            editor -> editor = false
+            else -> section = null
+        }
+        render()
+    }
+
     private fun showThemeEditor(draft: Bundle? = null) {
-        val close = { render() }
-        handlePageBack(true, close)
-        val view = KeyboardThemeEditor(this, draft, close)
+        rememberScroll()
+        scrollViews.clear()
+        setupPanel = null
+        val view = KeyboardThemeEditor(this, draft, ::backToParent)
         themeEditor = view
+        handlePageBack(true, ::backToParent)
         setContentView(view)
     }
 
+    private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+    private fun pane(shell: LinearLayout, key: String, width: Int, height: Int, weight: Float): LinearLayout {
+        val container = column().apply { setPadding(dp(16), dp(8), dp(16), dp(16)) }
+        val scroll = ScrollView(this).apply { addView(container) }
+        shell.addView(scroll, LinearLayout.LayoutParams(width, height, weight))
+        scrollViews[key] = scroll
+        val offset = scrollPositions.getInt(key)
+        if (offset > 0) scroll.post { scroll.scrollTo(0, offset) }
+        return container
+    }
+
+    private fun pageTitle(parent: LinearLayout, title: String, back: Boolean = false) {
+        val bar = row(parent).apply { gravity = Gravity.CENTER_VERTICAL }
+        if (back) bar.addView(ImageButton(this).apply {
+            setImageResource(R.drawable.ic_back)
+            contentDescription = "뒤로"
+            setBackgroundResource(android.R.drawable.list_selector_background)
+            setOnClickListener { backToParent() }
+        }, dp(48), dp(48))
+        heading(bar, title).apply {
+            textSize = 26f
+            isAccessibilityHeading = true
+        }
+    }
+
+    private fun settingGroup(parent: LinearLayout): LinearLayout = column().also {
+        it.background = surface(getColor(R.color.settings_surface))
+        it.clipToOutline = true
+        parent.addView(it, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+    }
+
+    private fun settingRow(parent: LinearLayout, title: String, summary: String, active: Boolean = false, action: () -> Unit) {
+        val item = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(64)
+            setPadding(dp(16), dp(10), dp(12), dp(10))
+            isFocusable = true
+            isSelected = active
+            setBackgroundColor(getColor(if (active) R.color.settings_accent_soft else R.color.settings_surface))
+            foreground = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(getColor(R.color.settings_accent_soft)), null, null)
+            setOnClickListener { action() }
+        }
+        val labels = column()
+        item.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+        labels.addView(TextView(this).apply {
+            text = title
+            textSize = 17f
+            setTextColor(getColor(if (active) R.color.settings_accent else R.color.settings_ink))
+        })
+        labels.addView(TextView(this).apply {
+            text = summary
+            textSize = 14f
+            setTextColor(getColor(R.color.settings_secondary))
+        })
+        item.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_back)
+            rotation = 180f
+            imageTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.settings_secondary))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, dp(20), dp(20))
+        parent.addView(item, -1, -2)
+    }
+
+    private fun toggle(parent: LinearLayout, title: String, value: Boolean, change: (Boolean) -> Unit) {
+        parent.addView(Switch(this).apply {
+            text = title
+            textSize = 16f
+            minHeight = dp(56)
+            setPadding(dp(16), dp(6), dp(16), dp(6))
+            isChecked = value
+            setOnCheckedChangeListener { _, on -> change(on) }
+        }, -1, -2)
+    }
+
+    private val manager get() = getSystemService(InputMethodManager::class.java)
+    private val component get() = ComponentName(this, OpenMoaIME::class.java)
+    private fun selectedIme() = manager.currentInputMethodInfo?.component == component
+    private fun enabledIme() = manager.enabledInputMethodList.any { it.component == component }
+
+    override fun onRestart() {
+        super.onRestart()
+        if (section == Section.ACCURACY && !editor) render()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) refreshSetup()
+    }
+
+    private fun withKeyboard(action: () -> Unit) {
+        when {
+            selectedIme() -> action()
+            enabledIme() -> manager.showInputMethodPicker()
+            else -> startActivity(android.content.Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS))
+        }
+    }
+
+    private fun refreshSetup() {
+        val panel = setupPanel ?: return
+        val selected = selectedIme()
+        val label = when {
+            selected -> "키보드 시험 입력"
+            enabledIme() -> "한획 키보드 선택"
+            else -> "한획 키보드 켜기"
+        }
+        if (lastSetupLabel == label) return
+        lastSetupLabel = label
+        panel.removeAllViews()
+        val summary = when {
+            selected -> "한획 사용 중 · 한글 입력해 보기"
+            enabledIme() -> "사용할 키보드에서 한획을 선택하세요"
+            else -> "시스템 키보드 목록에서 한획을 켜세요"
+        }
+        settingRow(panel, label, summary) { withKeyboard { tryKeyboard(firstLetter = true) } }
+    }
+
     private fun render() {
-        themeEditor = null
-        handlePageBack(editor) { editor = false; render() }
-        val shell = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            isFocusableInTouchMode = true
-        }
+        rememberScroll()
+        scrollViews.clear()
+        setupPanel = null
+        lastSetupLabel = null
+        handlePageBack(editor || (!wide && section != null), ::backToParent)
+        val shell = column().apply { isFocusableInTouchMode = true }
         setContentView(shell)
-        page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(8), dp(16), dp(16))
-        }
-        shell.addView(ScrollView(this).apply { addView(page) }, LinearLayout.LayoutParams(-1, 0, 1f))
         if (editor) {
+            page = pane(shell, "editor.$profile.$language", -1, 0, 1f)
             renderEditor(shell)
             return
         }
-        val wideHome = resources.configuration.screenWidthDp >= 600
-        val top = page
-        if (wideHome) {
-            shell.orientation = LinearLayout.HORIZONTAL
-            shell.getChildAt(0).layoutParams = LinearLayout.LayoutParams(0, -1, 1f)
-            page = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(16), dp(16), dp(16), dp(16))
-            }
-            shell.addView(ScrollView(this).apply { addView(page) }, LinearLayout.LayoutParams(0, -1, 1f))
-        }
-        heading(top, "한획").apply {
-            textSize = 28f
-            setPadding(dp(3), dp(16), 0, dp(12))
-        }
-        val manager = getSystemService(InputMethodManager::class.java)
-        val component = ComponentName(this, OpenMoaIME::class.java)
-        val enabled = manager.enabledInputMethodList.any { it.component == component }
-        val status = if (manager.currentInputMethodInfo?.component == component) "사용 중" else if (enabled) "선택 가능" else "사용 설정 필요"
-        button(top, "한획 키보드 · $status") {
-            if (enabled) manager.showInputMethodPicker()
-            else startActivity(android.content.Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS))
-        }
-        val sample = sampleField()
-        top.addView(sample)
-        button(top, "첫 글자 써 보기") {
-            val trial = EditText(this).apply { hint = "ㄱ을 누른 채 오른쪽으로 그어 보세요" }
-            val guide = AlertDialog.Builder(this).setTitle("ㄱ → 가").setMessage("ㄱ에서 오른쪽으로 그어 손을 떼면 ‘가’가 입력됩니다.")
-                .setView(trial).setPositiveButton("완료", null).setNegativeButton("건너뛰기", null).create()
-            guide.show()
-            guide.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
-            trial.requestFocus()
-            trial.post { manager.showSoftInput(trial, InputMethodManager.SHOW_IMPLICIT) }
-        }
-        if (wideHome) {
-            for (section in listOf("자판", "입력 정확도", "입력 보조"))
-                button(top, if (homeSection == section) "$section · 선택됨" else section) { homeSection = section; render() }
-        }
-        fun section(name: String, build: () -> Unit) {
-            if (wideHome && homeSection != name) return
-            heading(page, name)
-            build()
-        }
-        section("자판") {
-            val profiles = listOf("커버 · 일반 화면", "펼친 화면")
-            val wide = if (profile == "wide") 1 else 0
-            button(page, "편집할 화면 · ${profiles[wide]}") {
-                choices("편집할 화면", profiles, wide) { profile = if (it == 1) "wide" else "compact"; render() }
-            }
-            val boards = row(page)
-            for ((lang, name) in listOf("ko" to "한글", "en" to "영문")) {
-                val layout = if (lang == "ko") R.layout.open_moa_view else R.layout.querty_view
-                card(boards, "$name 자판 편집", KeyboardThumbnail(keyboardContext(this), layout, profile), false) {
-                    openEditor(lang)
-                }
-            }
-            val custom = prefs.getBoolean("customTheme", false)
-            val system = prefs.getBoolean("systemTheme", false)
-            val paper = prefs.getBoolean("paperTheme", false)
-            val themeName = if (custom) "사용자 색상" else if (paper) "한지" else if (system) "시스템 색상" else "먹"
-            button(page, "테마 · $themeName") { themesExpanded = !themesExpanded; render() }
-            if (themesExpanded) {
-                val presetRow = row(page)
-                val otherRow = row(page)
-                for (name in listOf("먹", "한지", "시스템 색상")) {
-                    val ctx = if (name == "한지") android.view.ContextThemeWrapper(this, R.style.Theme_OpenMoa_Paper)
-                        else keyboardContext(this, name == "시스템 색상")
-                    val active = !custom && name == (if (paper) "한지" else if (system) "시스템 색상" else "먹")
-                    card(if (name == "시스템 색상") otherRow else presetRow, name,
-                        KeyboardThumbnail(ctx, R.layout.open_moa_view, profile), active) {
-                        prefs.edit().putBoolean("customTheme", false).putBoolean("paperTheme", name == "한지")
-                            .putBoolean("systemTheme", name == "시스템 색상").apply()
-                        render()
-                    }
-                }
-                card(otherRow, "사용자 색상", KeyboardThumbnail(customKeyboardContext(this, savedKeyboardColors()),
-                    R.layout.open_moa_view, profile), custom) { showThemeEditor() }
-            }
-            val heights = listOf(240, 280, 320)
-            val names = listOf("낮게", "표준", "높게")
-            val heightIndex = heights.indexOf(prefs.getInt("heightDp.$profile", 280)).coerceAtLeast(0)
-            val heightLabel = if (originalBoardProportions && !prefs.contains("heightDp.$profile")) "기존 높이" else names[heightIndex]
-            button(page, "자판 높이 · $heightLabel") {
-                choices("자판 높이", names, heightIndex) {
-                    prefs.edit().putInt("heightDp.$profile", heights[it]).apply()
+        if (wide) shell.orientation = LinearLayout.HORIZONTAL
+        if (wide || section == null) {
+            val home = pane(shell, "home", if (wide) dp(248) else -1, -1, 0f)
+            pageTitle(home, "한획 설정")
+            setupPanel = settingGroup(home)
+            refreshSetup()
+            val list = settingGroup(home)
+            for (entry in Section.entries) {
+                settingRow(list, entry.title, entry.summary, wide && entry == (section ?: Section.INPUT)) {
+                    section = entry
                     render()
                 }
             }
-            page.addView(Switch(this).apply {
-                text = "키 위 숫자 힌트"
-                minHeight = dp(48)
-                isChecked = prefs.getBoolean("numberHints", true)
-                setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("numberHints", checked).apply(); render() }
-            })
         }
-        section("입력 정확도") {
-            button(page, "입력 보정 상태", R.drawable.ic_graph) {
-                startActivity(android.content.Intent(this, PracticeActivity::class.java).putExtra("showResult", true))
-            }
-            button(page, "문장으로 입력 측정", R.drawable.ic_angle) { startActivity(android.content.Intent(this, PracticeActivity::class.java)) }
-            button(page, "방향 지정 측정", R.drawable.ic_angle) {
-                startActivity(android.content.Intent(this, PracticeActivity::class.java).putExtra("directionCheck", true))
-            }
-            button(page, "입력 손과 수동 보정", R.drawable.ic_adjust) { startActivity(android.content.Intent(this, MoaSettingsActivity::class.java)) }
+        val current = section ?: if (wide) Section.INPUT else return
+        page = pane(shell, current.name, if (wide) 0 else -1, -1, if (wide) 1f else 0f)
+        pageTitle(page, current.title, back = !wide)
+        when (current) {
+            Section.INPUT -> inputOptions()
+            Section.BOARD -> boardSettings()
+            Section.THEME -> themeSettings()
+            Section.CLIPS -> clipboardSettings()
+            Section.ACCURACY -> accuracySettings()
         }
-        section("입력 보조") {
-            page.addView(Switch(this).apply {
-                text = "영문 자동 대문자"
-                minHeight = dp(48)
-                isChecked = prefs.englishAutoCapitalization
-                setOnCheckedChangeListener { _, checked -> prefs.englishAutoCapitalization = checked }
-            })
-            val holdOptions = holdDelays.map { if (it == 0) "시스템 설정" else "${it} ms" }
-            val selectedDelay = holdDelays.indexOf(prefs.getInt("holdDelayMs", 0)).coerceAtLeast(0)
-            button(page, "길게 누르기 · ${holdOptions[selectedDelay]}") {
-                choices("길게 누르는 시간", holdOptions, selectedDelay) {
-                    prefs.edit().putInt("holdDelayMs", holdDelays[it]).apply()
-                    render()
-                }
-            }
-            val clips = ClipboardHistory(this)
-            button(page, "클립보드 기록 · " + if (clips.enabled) "켜짐" else "꺼짐") {
-                android.app.AlertDialog.Builder(this).setTitle("클립보드 기록")
-                    .setItems(arrayOf(if (clips.enabled) "기록 끄기" else "기록 켜기", "저장한 기록 비우기")) { _, i ->
-                        if (i == 0) { clips.enabled = !clips.enabled; render() }
-                        else android.app.AlertDialog.Builder(this).setMessage("저장한 클립보드 기록을 비울까요?")
-                            .setNegativeButton("취소",null).setPositiveButton("비우기") { _, _ -> clips.clear() }.show()
-                    }.show()
-            }
-            button(page, "입력 통계", R.drawable.ic_graph) { showStatistics() }
-            page.addView(Switch(this).apply {
-                text = "입력 팝업 미리보기"
-                minHeight = dp(48)
-                isChecked = prefs.getBoolean("gesturePreview", true)
-                setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("gesturePreview", checked).apply() }
-            })
-        }
+    }
 
+    private fun inputOptions() {
+        val group = settingGroup(page)
+        toggle(group, "영문 자동 대문자", prefs.englishAutoCapitalization) { prefs.englishAutoCapitalization = it }
+        toggle(group, "입력 팝업 미리보기", prefs.getBoolean("gesturePreview", true)) {
+            prefs.edit().putBoolean("gesturePreview", it).apply()
+        }
+        val options = holdDelays.map { if (it == 0) "시스템 설정" else "${it} ms" }
+        fun index() = holdDelays.indexOf(prefs.getInt("holdDelayMs", 0)).coerceAtLeast(0)
+        lateinit var delay: Button
+        delay = button(group, "길게 누르기 · ${options[index()]}") {
+            choices("길게 누르는 시간", options, index()) {
+                prefs.edit().putInt("holdDelayMs", holdDelays[it]).apply()
+                delay.text = "길게 누르기 · ${options[it]}"
+            }
+        }
+        button(page, "사용 중인 키보드 변경") { manager.showInputMethodPicker() }
+    }
+
+    private fun profileName(value: String) = if (value == "wide") "펼친 화면" else "커버 · 일반 화면"
+
+    private fun currentScreenShortcut(parent: LinearLayout) {
+        if (profile != keyboardProfile) {
+            button(parent, "현재 화면 편집 · ${profileName(keyboardProfile)}") {
+                undo = null
+                profile = keyboardProfile
+                render()
+            }
+        }
+    }
+
+    private fun boardSettings() {
+        val profiles = listOf("compact", "wide")
+        button(page, "편집 대상 · ${profileName(profile)}") {
+            choices("편집할 화면", profiles.map(::profileName), profiles.indexOf(profile)) {
+                profile = profiles[it]
+                render()
+            }
+        }
+        currentScreenShortcut(page)
+        val boards = settingGroup(page)
+        settingRow(boards, "한글 자판", "자음·모음 키와 배치") { openEditor("ko") }
+        settingRow(boards, "영문 자판", "알파벳·숫자 키와 배치") { openEditor("en") }
+        val heights = listOf(240, 280, 320)
+        val names = listOf("낮게", "표준", "높게")
+        val index = heights.indexOf(prefs.getInt("heightDp.$profile", 280)).coerceAtLeast(0)
+        val label = if (originalBoardProportions && !prefs.contains("heightDp.$profile")) "기존 높이" else names[index]
+        button(page, "자판 높이 · $label") {
+            choices("자판 높이", names, index) {
+                prefs.edit().putInt("heightDp.$profile", heights[it]).apply()
+                render()
+            }
+        }
+        toggle(page, "키 위 숫자 힌트", prefs.getBoolean("numberHints", true)) {
+            prefs.edit().putBoolean("numberHints", it).apply()
+        }
+    }
+
+    private fun themeSettings() {
+        val custom = prefs.getBoolean("customTheme", false)
+        val system = prefs.getBoolean("systemTheme", false)
+        val paper = prefs.getBoolean("paperTheme", false)
+        val theme = if (custom) "사용자 색상" else if (paper) "한지" else if (system) "시스템 색상" else "먹"
+        heading(page, "현재 테마 · $theme")
+        val first = row(page)
+        val second = row(page)
+        for (name in listOf("먹", "한지", "시스템 색상")) {
+            val ctx = if (name == "한지") android.view.ContextThemeWrapper(this, R.style.Theme_OpenMoa_Paper)
+                else keyboardContext(this, name == "시스템 색상")
+            card(if (name == "시스템 색상") second else first, name,
+                KeyboardThumbnail(ctx, R.layout.open_moa_view, profile), theme == name) {
+                prefs.edit().putBoolean("customTheme", false).putBoolean("paperTheme", name == "한지")
+                    .putBoolean("systemTheme", name == "시스템 색상").apply()
+                render()
+            }
+        }
+        card(second, "사용자 색상", KeyboardThumbnail(customKeyboardContext(this, savedKeyboardColors()),
+            R.layout.open_moa_view, profile), custom) { showThemeEditor() }
+    }
+
+    private fun clipboardSettings() {
+        val clips = ClipboardHistory(this)
+        toggle(settingGroup(page), "클립보드 기록 저장", clips.enabled) { clips.enabled = it }
+        settingRow(page, "저장한 기록 비우기", "고정한 문구와 사진 포함") {
+            AlertDialog.Builder(this).setMessage("고정한 항목을 포함해 키보드에 저장된 클립보드 기록을 모두 지울까요?")
+                .setNegativeButton("취소", null).setPositiveButton("모두 지우기") { _, _ -> clips.clear() }.show()
+        }
+    }
+
+    private fun accuracySettings() {
+        val settings = settingGroup(page)
+        settingRow(settings, "사용 중인 입력 보정", "${profileName(keyboardProfile)} · ${prefs.calibrationHand().label}") {
+            startActivity(android.content.Intent(this, PracticeActivity::class.java).putExtra("showResult", true))
+        }
+        settingRow(settings, "입력 손과 수동 보정", "긋기 방향과 길이 조절") {
+            startActivity(android.content.Intent(this, MoaSettingsActivity::class.java))
+        }
+        heading(page, "평소 입력 기록")
+        val history = settingGroup(page)
+        toggle(history, "이 기기에 통계 저장", prefs.getBoolean("statistics", false)) {
+            prefs.edit().putBoolean("statistics", it).apply()
+        }
+        history.addView(TextView(this).apply {
+            text = "켜면 누른 위치와 삭제 후 재입력한 횟수를 모읍니다. 기록을 켜도 키 판정은 그대로입니다."
+            textSize = 14f
+            setTextColor(getColor(R.color.settings_secondary))
+            setPadding(dp(16), 0, dp(16), dp(8))
+        })
+        settingRow(history, "기록 보기", "저장된 타점 ${InputStatistics(this).recordedTouches()}회 · 모든 화면") { showStatistics() }
+        heading(page, "측정")
+        val practice = settingGroup(page)
+        settingRow(practice, "문장으로 측정", "제시문과 실제 입력 비교") { withKeyboard {
+            startActivity(android.content.Intent(this, PracticeActivity::class.java))
+        } }
+        settingRow(practice, "방향 지정 측정", "자음별 긋기 방향 연습") { withKeyboard {
+            startActivity(android.content.Intent(this, PracticeActivity::class.java).putExtra("directionCheck", true))
+        } }
     }
 
     private fun sampleField() = EditText(this).apply {
@@ -318,24 +470,21 @@ class SettingsActivity : KeyboardSettingsScreen() {
         doAfterTextChanged { sampleText = it.toString() }
     }
 
-    private fun tryKeyboard() {
-        val manager = getSystemService(InputMethodManager::class.java)
-        if (manager.currentInputMethodInfo?.component != ComponentName(this, OpenMoaIME::class.java)) {
-            manager.showInputMethodPicker()
-            return
-        }
+    private fun tryKeyboard(firstLetter: Boolean = false) {
         val input = sampleField().apply {
             imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
             getInputExtras(true).apply {
-                putString(TRIAL_PROFILE, profile)
-                putString(TRIAL_LANGUAGE, language)
+                putString(TRIAL_PROFILE, if (firstLetter) keyboardProfile else profile)
+                putString(TRIAL_LANGUAGE, if (firstLetter) "ko" else language)
             }
         }
         val dialog = AlertDialog.Builder(this).setView(input)
-            .setPositiveButton("편집으로 돌아가기", null).create()
-        input.requestFocus()
+            .apply { if (firstLetter) setTitle("한글 시험 입력").setMessage("ㄱ을 누른 채 오른쪽으로 그어 ‘가’를 입력해 보세요.") }
+            .setPositiveButton(if (firstLetter) "닫기" else "편집으로 돌아가기", null).create()
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
         dialog.show()
+        input.requestFocus()
+        input.post { manager.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT) }
     }
 
     private fun openEditor(lang: String, key: Int = View.NO_ID) {
@@ -348,34 +497,36 @@ class SettingsActivity : KeyboardSettingsScreen() {
 
     private fun renderEditor(shell: LinearLayout) {
         val position = prefs.boardPosition(profile, language)
-        val screen = if (profile == "wide") "펼친 화면" else "커버 · 일반 화면"
+        val screen = profileName(profile)
         val lang = if (language == "ko") "한글" else "영문"
-        val header = row(page)
-        heading(header, "$screen · $lang · ${position.label}").layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        button(header, "시험 입력") { tryKeyboard() }
+        pageTitle(page, "$lang 자판 편집", back = true)
+        page.addView(TextView(this).apply {
+            text = "편집 대상 · $screen  /  변경사항 자동 저장"
+            setTextColor(getColor(R.color.settings_secondary))
+            setPadding(dp(4), 0, dp(4), dp(8))
+        })
+        currentScreenShortcut(page)
         val toolbar = row(page)
-        button(toolbar, "완료") { editor = false; render() }
-        val positions = BoardPosition.values()
-        button(toolbar, "자판 배치") {
+        button(toolbar, "키 목록") {
+            val keys = preview.keys.filter { it.visibility == View.VISIBLE }.toList()
+            choices("편집할 키", keys.map { it.defaultLabel }, keys.indexOfFirst { it.id == selected }) { edit(keys[it]) }
+        }.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        button(toolbar, "시험 입력") { withKeyboard { tryKeyboard() } }
+            .layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        undoButton = button(page, "마지막 변경 되돌리기", action = ::restoreEdit).apply {
+            isEnabled = undo != null
+            alpha = if (isEnabled) 1f else .45f
+        }
+        val boardControls = column()
+        page.addView(boardControls)
+        val positions = BoardPosition.entries
+        button(boardControls, "자판 배치 · ${position.label}") {
             choices("키보드 배치", positions.map { it.label }, position.ordinal) {
                 rememberBoardSetting("position.$profile.$language")
                 prefs.edit().putString("position.$profile.$language", positions[it].name).apply()
                 render()
             }
         }
-        button(toolbar, "키 목록") {
-            val keys = preview.keys.filter { it.visibility == View.VISIBLE }.toList()
-            choices("편집할 키", keys.map { it.defaultLabel }, keys.indexOfFirst { it.id == selected }) { edit(keys[it]) }
-        }
-        button(toolbar, "전체 자판") { selected = View.NO_ID; render() }
-        undoButton = Button(this).apply {
-            text = "마지막 변경 되돌리기"
-            isEnabled = undo != null
-            setOnClickListener { val restore = undo; undo = null; restore?.invoke() }
-            page.addView(this)
-        }
-        val boardControls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        page.addView(boardControls)
         fun boardSlider(title: String, name: String, initial: Int, range: IntRange) {
             val label = heading(boardControls, "$title   ${initial}%").apply { textSize = 15f }
             boardControls.addView(SeekBar(this).apply {
@@ -485,20 +636,14 @@ class SettingsActivity : KeyboardSettingsScreen() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(8), dp(16), dp(8))
         }
-        panel.addView(Switch(this).apply {
-            minimumHeight = dp(48)
-            text = "이 기기에 통계 저장"
-            isChecked = prefs.getBoolean("statistics", false)
-            setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("statistics", on).apply() }
-        })
         panel.addView(TextView(this).apply {
-            text = "평소 한글 자판에서 누른 위치를 키별로 집계합니다. 입력 보정 상태 → 평소 입력에서 지도를 볼 수 있습니다. 자음 키 가장자리와 긋기 방향 경계도 셉니다. 입력 후 1.5초 안에 지우고 다시 1.5초 안에 비슷하게 입력하면 수정 후보로 집계합니다. 홑받침은 조합한 음절, 확정한 음절, 삭제 직후 바꾼 음절 쌍의 횟수를 저장합니다."
+            text = "한글 자판에서 누른 위치와 긋기 방향을 집계합니다. 입력을 지운 직후 비슷한 키를 다시 누르면 수정 후보로 셉니다. 홑받침은 조합·확정한 음절과 고쳐 쓴 음절 쌍의 횟수를 저장합니다."
         })
         val totals = stats.totals()
         val dialog = AlertDialog.Builder(this).setTitle("입력 통계")
             .setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("닫기", null).create()
-        val screen = if (profile == "wide") "펼친 화면" else "커버 · 일반 화면"
-        val map = KeyboardThumbnail(keyboardContext(this), R.layout.open_moa_view, profile)
+        val screen = profileName(keyboardProfile)
+        val map = KeyboardThumbnail(keyboardContext(this), R.layout.open_moa_view, keyboardProfile)
         val keys = map.board.keys.associateBy { it.defaultLabel }
         // The persisted label is owned by InputStatistics. Only show pairs of physical keys.
         val prefix = "$screen / 수정 후보 · "
@@ -518,57 +663,58 @@ class SettingsActivity : KeyboardSettingsScreen() {
                 val key = keys[label] ?: continue
                 button(actions, "$label 키 편집") {
                     dialog.dismiss()
+                    profile = keyboardProfile
                     openEditor("ko", key.id)
                 }
             }
         }
         panel.addView(TextView(this).apply {
             setPadding(0, dp(12), 0, 0)
-            text = if (totals.isEmpty()) "집계된 입력이 없습니다." else totals.joinToString("\n") { "${it.key}   ${it.value}회" }
+            text = if (totals.isEmpty()) "저장된 타점 ${stats.recordedTouches()}회 · 추가 집계 없음" else totals.joinToString("\n") { "${it.key}   ${it.value}회" }
         })
         button(panel, "통계 지우기") {
             AlertDialog.Builder(this).setMessage("이 기기에 저장한 입력 통계를 지울까요?")
                 .setNegativeButton("취소", null).setPositiveButton("지우기") { _, _ ->
                     stats.clear()
                     dialog.dismiss()
+                    render()
                     showStatistics()
                 }.show()
         }
         dialog.show()
     }
 
-    private fun rememberBoardSetting(name: String) {
-        val previous = prefs.all[name]
-        undo = {
-            val changes = prefs.edit()
-            when (previous) {
-                is String -> changes.putString(name, previous)
-                is Int -> changes.putInt(name, previous)
-                else -> changes.remove(name)
+    private fun geometrySettings(key: EditableKey) = KeyDimension.entries.map { key.geometryPrefix + it.name }
+    private fun actionSettings(key: EditableKey) = listOf("tap.text", "tap.function", "hold.text", "hold.function")
+        .map { "${key.keyId}.$it" }
+
+    private fun rememberBoardSetting(name: String) = rememberValues(listOf(name), View.NO_ID)
+    private fun remember(key: EditableKey) = rememberValues(geometrySettings(key) + actionSettings(key), key.id)
+
+    private fun rememberValues(names: List<String>, keyId: Int) {
+        val values = prefs.all
+        undo = Bundle().apply {
+            for (name in names) when (val old = values[name]) {
+                is Int -> putInt(name, old)
+                else -> putString(name, old as? String)
             }
-            changes.apply()
-            render()
         }
-        undoButton?.isEnabled = true
+        undoKey = keyId
+        undoButton?.apply { isEnabled = true; alpha = 1f }
     }
 
-    private fun remember(key: EditableKey) {
-        val geometry = KeyDimension.values().associate { dimension ->
-            val name = key.geometryPrefix + dimension.name
-            name to if (prefs.contains(name)) key.dimension(dimension) else null
+    private fun restoreEdit() {
+        val before = undo ?: return
+        val changes = prefs.edit()
+        for (name in before.keySet()) when (val old = before.get(name)) {
+            is Int -> changes.putInt(name, old)
+            is String -> changes.putString(name, old)
+            else -> changes.remove(name)
         }
-        val actions = listOf("tap.text", "tap.function", "hold.text", "hold.function")
-            .associate { part -> "${key.keyId}.$part".let { it to prefs.getString(it, null) } }
-        val id = key.id
-        undo = {
-            val edit = prefs.edit()
-            geometry.forEach { (k, v) -> if (v == null) edit.remove(k) else edit.putInt(k, v) }
-            actions.forEach { (k, v) -> edit.putString(k, v) }
-            edit.apply()
-            selected = id
-            render()
-        }
-        undoButton?.isEnabled = true
+        changes.apply()
+        selected = undoKey
+        undo = null
+        render()
     }
 
     private fun edit(key: EditableKey) {
@@ -581,6 +727,21 @@ class SettingsActivity : KeyboardSettingsScreen() {
         val header = row(controls)
         heading(header, "${key.defaultLabel} 키").layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         boardOptions.visibility = View.GONE
+        heading(controls, "키 동작 · 두 화면에 적용").apply { textSize = 15f }
+        for ((press, labelText) in listOf("tap" to "탭", "hold" to "길게 누르기")) {
+            button(controls, "$labelText · ${key.assignmentLabel(press) ?: "기본 동작"}") { assign(key, press) }
+        }
+        fun restore(names: List<String>) {
+            rememberValues(names, key.id)
+            val changes = prefs.edit()
+            names.forEach(changes::remove)
+            changes.apply()
+            key.refresh()
+            preview.requestLayout()
+            edit(key)
+        }
+        button(controls, "키 동작 복원 · 두 화면") { restore(actionSettings(key)) }
+        heading(controls, "크기와 위치 · ${profileName(profile)}").apply { textSize = 15f }
         val sizeLabel = TextView(this)
         controls.addView(sizeLabel)
         fun showSize() {
@@ -611,14 +772,16 @@ class SettingsActivity : KeyboardSettingsScreen() {
             key.refresh()
             preview.requestLayout()
         }
-        button(strip, "−") { remember(key); bar.progress = (bar.progress - 1).coerceAtLeast(bar.min); update(bar.progress) }
+        val smaller = button(strip, "−") { remember(key); bar.progress = (bar.progress - 1).coerceAtLeast(bar.min); update(bar.progress) }
         strip.addView(bar, LinearLayout.LayoutParams(0, dp(48), 1f))
-        button(strip, "+") { remember(key); bar.progress = (bar.progress + 1).coerceAtMost(bar.max); update(bar.progress) }
+        val bigger = button(strip, "+") { remember(key); bar.progress = (bar.progress + 1).coerceAtMost(bar.max); update(bar.progress) }
         controls.addView(label)
         fun showField() {
             bar.min = field.min
             bar.max = field.max
             bar.progress = key.dimension(field)
+            smaller.contentDescription = "${field.label} 줄이기"
+            bigger.contentDescription = "${field.label} 늘리기"
             bar.contentDescription = field.label
             label.text = "${bar.progress}${field.unit}"
         }
@@ -635,22 +798,8 @@ class SettingsActivity : KeyboardSettingsScreen() {
             override fun onStartTrackingTouch(bar: SeekBar) { remember(key) }
             override fun onStopTrackingTouch(bar: SeekBar) {}
         })
-        heading(controls, "키 동작 · 두 화면에 적용").apply { textSize = 15f }
-        for ((press, labelText) in listOf("tap" to "탭", "hold" to "길게 누르기")) {
-            button(controls, "$labelText · ${key.assignmentLabel(press) ?: "기본 동작"}") { assign(key, press) }
-        }
-        button(controls, "이 키 기본값 복원") {
-            remember(key)
-            val changes = prefs.edit()
-            for (press in listOf("tap", "hold")) {
-                changes.remove("${key.keyId}.$press.function").remove("${key.keyId}.$press.text")
-            }
-            KeyDimension.values().forEach { changes.remove(key.geometryPrefix + it.name) }
-            changes.apply()
-            key.refresh()
-            preview.requestLayout()
-            edit(key)
-        }
+        button(controls, "이 화면의 크기·위치·글자 크기 복원") { restore(geometrySettings(key)) }
+        button(controls, "키 선택 해제") { selected = View.NO_ID; render() }
     }
 
     private fun palette(select: (String) -> Unit) {

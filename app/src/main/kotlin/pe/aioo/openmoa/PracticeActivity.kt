@@ -507,10 +507,6 @@ class PracticeActivity : KeyboardSettingsScreen() {
                 Screen.LENGTH -> store.edit().remove("length.$series").apply()
                 Screen.DIRECTION, Screen.REPORT -> store.edit().remove(series).apply()
                 Screen.TEXT -> {
-                    val prefs = keyboardPreferences
-                    val edit = prefs.edit()
-                    prefs.all.keys.filter { it.startsWith("densityMap.v1.$keyboardProfile.$hand.") }.forEach(edit::remove)
-                    edit.apply()
                     measurements.clear()
                     resetText()
                 }
@@ -973,7 +969,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
         val enabled = keyboardPreferences.getBoolean(enabledKey,true)
         if (reportDetails) page.addView(Switch(this).apply {
             minimumHeight = dp(48)
-            text = "문장마다 타점 보정 갱신 · ${hand.label}"
+            text = "문장 측정으로 익힌 자동 경계 사용 · ${hand.label}"
             isChecked = enabled
             setOnCheckedChangeListener { _, on ->
                 keyboardPreferences.edit().putBoolean(enabledKey,on).apply()
@@ -981,6 +977,8 @@ class PracticeActivity : KeyboardSettingsScreen() {
                 render()
             }
         })
+        if (reportDetails) label("켜면 문장을 넘길 때 검증된 키 경계와 홑받침 보정을 적용합니다. 끄면 두 보정의 사용을 멈춥니다." +
+            if (board.usingDensity) " 직접 적용한 타점 지도는 계속 사용합니다." else "", 14f)
         val pending = if (enabled) "검증 대기" else "꺼짐"
         val visible = board.layers.visible.joinToString(" · ") { "${it.donor}→${it.target}" }
         if (reportDetails && !board.usingDensity) label("자동 자판 배치   ${visible.ifEmpty { pending }}", 15f)
@@ -1075,7 +1073,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
             val n = board.ordinaryCount()
             if (n == 0L) return if (keyboardPreferences.getBoolean("statistics", false))
                 "이 손과 배치로 다른 앱에서 입력하면 타점이 쌓입니다."
-                else "평소 타점을 모으려면 설정 홈 → 입력 통계 → 이 기기에 통계 저장을 켜세요."
+                else "평소 타점을 모으려면 설정 → 입력 보정 및 통계 → 이 기기에 통계 저장을 켜세요."
             return "평소 타점 ${n}회 · 키마다 가장 자주 누른 위치가 노란색입니다."
         }
         val probe = label(mapHint(), 14f)
@@ -1385,7 +1383,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
         if (board.ordinaryMap != null) label("실제 입력에는 평소 입력 모델이 적용되어 있습니다.", 15f)
         if (board.densityMap != null && board.ordinaryMap == null) {
             title.text = if (hand == prefs.calibrationHand()) "타점 지도 · 실제 입력에 적용 중" else "타점 지도 · ${hand.label} 저장됨"
-            action("새 경계 해제 · 이전 판정 복원") {
+            action("문장 타점 지도 해제") {
                 prefs.edit().remove(pref).apply()
                 render()
             }
@@ -1441,6 +1439,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
                         return@runOnUiThread
                     }
                     apply.visibility = View.VISIBLE
+                    if (board.ordinaryMap != null) info.append("\n적용하면 평소 입력 지도와 직전 사본을 문장 타점 지도로 교체합니다.")
                     apply.setOnClickListener {
                         val edit = prefs.edit()
                         if (prefs.calibrationHand() != hand) edit.putString("anglePreset",hand.name)
@@ -1512,7 +1511,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
                 stored && !active -> "저장됨 · 이 손은 미사용"
                 stored -> "적용 중"
                 proposed -> "추천 대기 · 미적용"
-                active -> "현재 설정 유지"
+                active -> "측정 보정 없음"
                 else -> "미적용"
             }
             return if (proposed && stored) "$state · 새 추천 있음" else state
@@ -1564,8 +1563,11 @@ class PracticeActivity : KeyboardSettingsScreen() {
         }
         label("공통 긋기 길이 · ${currentLength} dp · " + (if (lengthOverride) "수동" else if (prefs.contains(lengthKey)) "측정값" else "기본 설정") +
             (proposedLength?.let { " → 추천 ${it} dp" } ?: " 유지"), 15f)
-        decisionMaps(board, current, angleFit, analysis, data)
-        action(if (reportDetails) "보정 상세 접기" else "보정 상세 보기") { reportDetails = !reportDetails; render() }
+        action(if (reportDetails) "타점 지도와 보정 상세 접기" else "타점 지도와 보정 상세 보기") {
+            reportDetails = !reportDetails
+            render()
+        }
+        if (reportDetails) decisionMaps(board, current, angleFit, analysis, data)
         if (reportDetails || boundary != null || grid != null) label(when {
             board.board.usingDensity -> "저장한 타점 지도"
             shift != null -> "격자 이동 · 키 한 칸 기준 가로 ${shift.x}% · 세로 ${shift.y}%"

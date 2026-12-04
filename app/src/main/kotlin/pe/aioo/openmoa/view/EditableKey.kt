@@ -258,6 +258,10 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
 
     override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
+        if (editing) {
+            info.contentDescription = "$defaultLabel 키 편집"
+            return
+        }
         val hold = holdLabel ?: if (punctuationPalette) "문장부호" else return
         info.contentDescription = "${contentDescription}, 길게 누르면 $hold"
     }

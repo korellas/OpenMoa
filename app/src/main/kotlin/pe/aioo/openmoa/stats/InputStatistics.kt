@@ -195,6 +195,10 @@ class InputStatistics internal constructor(private val counts: android.content.S
     internal fun vowelEvidence(scope: String, key: String, vowel: String, kind: String, field: String = "count") =
         counts.getLong("vowelRetry.$scope.$key.$vowel.$kind.$field", 0L)
 
+    fun recordedTouches() = counts.all.entries.sumOf { (key, value) ->
+        if (key.startsWith("touch.")) value as Long else 0L
+    }
+
     fun totals() = counts.all.entries.filterNot { it.key.startsWith("coda.") || it.key.startsWith("vowelRetry.") || it.key.startsWith("gestureDist.") || it.key.startsWith("edge.") || it.key.startsWith("angleShadow.") || it.key.startsWith("touch.") }.sortedByDescending { it.value as Long }
     fun clear() { counts.edit().clear().apply(); resetSession() }
 
