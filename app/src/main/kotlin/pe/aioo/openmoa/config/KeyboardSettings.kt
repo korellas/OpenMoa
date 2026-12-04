@@ -14,6 +14,10 @@ val Context.keyTypeface: android.graphics.Typeface
     get() = bundledFont ?: android.graphics.Typeface.createFromAsset(assets, "fonts/noto_sans_kr_medium.ttf").also { bundledFont = it }
 
 val Context.keyboardPreferences get() = getSharedPreferences("keyboard", Context.MODE_PRIVATE)
+internal var SharedPreferences.englishAutoCapitalization: Boolean
+    get() = getBoolean("englishAutoCapitalization", false)
+    set(value) { edit().putBoolean("englishAutoCapitalization", value).apply() }
+
 val Context.keyboardProfile get() = if (resources.configuration.smallestScreenWidthDp >= 600) "wide" else "compact"
 
 internal val holdDelays = listOf(0, 200, 300, 400, 500, 700)

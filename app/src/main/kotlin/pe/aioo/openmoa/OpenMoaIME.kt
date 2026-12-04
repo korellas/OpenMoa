@@ -568,14 +568,9 @@ class OpenMoaIME : InputMethodService() {
     }
 
     private fun setShiftAutomatically() {
-        keyboardViews[imeMode]?.let { view ->
-            if (view is QuertyView) {
-                currentInputConnection?.let { inputConnection ->
-                    view.setShiftEnabledAutomatically(
-                        inputConnection.getCursorCapsMode(currentInputEditorInfo.inputType) != 0
-                    )
-                }
-            }
+        (keyboardViews[imeMode] as? QuertyView)?.updateAutomaticShift {
+            val inputType = currentInputEditorInfo?.inputType ?: InputType.TYPE_NULL
+            (currentInputConnection?.getCursorCapsMode(inputType) ?: 0) != 0
         }
     }
 
@@ -724,6 +719,7 @@ class OpenMoaIME : InputMethodService() {
         if (trialMode != null) {
             if (modeBeforeTrial == null) modeBeforeTrial = imeMode
             setKeyboard(trialMode)
+            setShiftAutomatically()
             return
         }
         if (info != null && info.packageName == packageName && (info.privateImeOptions == PracticeActivity.DRILL || info.privateImeOptions == PracticeActivity.FIELD)) {
@@ -766,8 +762,8 @@ class OpenMoaIME : InputMethodService() {
                 )
             }
             else -> {
-                setShiftAutomatically()
                 returnFromNonStringKeyboard()
+                setShiftAutomatically()
             }
         }
     }

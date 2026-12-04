@@ -22,6 +22,56 @@ import pe.aioo.openmoa.view.keyboardview.qwerty.QuertyView
 import pe.aioo.openmoa.view.message.StringKeyMessage
 
 class KeyboardFeedbackTest {
+    @Test fun englishAutoCapitalizationIsOptInAndPreservesManualShift() {
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        instrument.runOnMainSync {
+            val ctx = keyboardContext(instrument.targetContext)
+            val prefs = ctx.keyboardPreferences
+            val setting = "englishAutoCapitalization"
+            val previous = prefs.all[setting] as? Boolean
+            try {
+                prefs.edit().remove(setting).apply()
+                val frame = KeyboardFrameLayout(ctx)
+                val board = QuertyView(ctx)
+                frame.setKeyboardView(board)
+                val q = board.findViewById<android.widget.TextView>(R.id.qKey)
+                val shift = board.findViewById<View>(R.id.shiftKey)
+                val typed = mutableListOf<String>()
+                frame.onKeyMessage = { if (it is StringKeyMessage) typed.add(it.key) }
+                fun tap(key: View) {
+                    val now = SystemClock.uptimeMillis()
+                    for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                        val event = MotionEvent.obtain(now, now, action, 1f, 1f, 0)
+                        key.dispatchTouchEvent(event)
+                        event.recycle()
+                    }
+                }
+                board.updateAutomaticShift { true }
+                assertEquals("q", q.text.toString())
+                tap(shift)
+                board.updateAutomaticShift { false }
+                tap(q)
+                tap(q)
+                tap(shift)
+                tap(shift)
+                board.updateAutomaticShift { false }
+                tap(q)
+                tap(q)
+                assertEquals(listOf("Q", "q", "Q", "Q"), typed)
+                tap(shift)
+                prefs.edit().putBoolean(setting, true).apply()
+                board.updateAutomaticShift { true }
+                assertEquals("Q", q.text.toString())
+                board.updateAutomaticShift { false }
+                assertEquals("q", q.text.toString())
+            } finally {
+                prefs.edit().apply {
+                    if (previous == null) remove(setting) else putBoolean(setting, previous)
+                }.apply()
+            }
+        }
+    }
+
     @Test fun numberPadMatchesWideKoreanPlacement() {
         val instrument = InstrumentationRegistry.getInstrumentation()
         instrument.runOnMainSync {

@@ -6,6 +6,8 @@ import android.util.AttributeSet
 import androidx.constraintlayout.widget.ConstraintLayout
 import com.google.android.material.color.MaterialColors
 import pe.aioo.openmoa.R
+import pe.aioo.openmoa.config.englishAutoCapitalization
+import pe.aioo.openmoa.config.keyboardPreferences
 import pe.aioo.openmoa.view.message.SpecialKey
 import pe.aioo.openmoa.databinding.QuertyViewBinding
 import pe.aioo.openmoa.view.keytouchlistener.CrossKeyTouchListener
@@ -68,10 +70,10 @@ class QuertyView : ConstraintLayout {
         shiftKeyStatus = status
     }
 
-    fun setShiftEnabledAutomatically(isEnabled: Boolean) {
-        if (shiftKeyStatus != ShiftKeyStatus.LOCKED) {
-            setShiftStatus(if (isEnabled) ShiftKeyStatus.AUTO_ENABLED else ShiftKeyStatus.DISABLED)
-        }
+    internal fun updateAutomaticShift(editorRequestsCaps: () -> Boolean) {
+        if (shiftKeyStatus == ShiftKeyStatus.ENABLED || shiftKeyStatus == ShiftKeyStatus.LOCKED) return
+        val capitalize = context.keyboardPreferences.englishAutoCapitalization && editorRequestsCaps()
+        setShiftStatus(if (capitalize) ShiftKeyStatus.AUTO_ENABLED else ShiftKeyStatus.DISABLED)
     }
 
     @SuppressLint("ClickableViewAccessibility")

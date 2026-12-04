@@ -275,6 +275,12 @@ class SettingsActivity : KeyboardSettingsScreen() {
             button(page, "입력 손과 수동 보정", R.drawable.ic_adjust) { startActivity(android.content.Intent(this, MoaSettingsActivity::class.java)) }
         }
         section("입력 보조") {
+            page.addView(Switch(this).apply {
+                text = "영문 자동 대문자"
+                minHeight = dp(48)
+                isChecked = prefs.englishAutoCapitalization
+                setOnCheckedChangeListener { _, checked -> prefs.englishAutoCapitalization = checked }
+            })
             val holdOptions = holdDelays.map { if (it == 0) "시스템 설정" else "${it} ms" }
             val selectedDelay = holdDelays.indexOf(prefs.getInt("holdDelayMs", 0)).coerceAtLeast(0)
             button(page, "길게 누르기 · ${holdOptions[selectedDelay]}") {
