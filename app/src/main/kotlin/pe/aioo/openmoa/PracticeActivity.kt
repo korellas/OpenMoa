@@ -108,14 +108,14 @@ class PracticeActivity : KeyboardSettingsScreen() {
         state?.getString("promptedDirection")?.let { promptedDirection = SwipeDirection.valueOf(it) }
         tapTarget = state?.getString("tapTarget").orEmpty()
         angleKeys = state?.getString("angleKeys").orEmpty()
-        showOrdinary = state?.getBoolean("showOrdinary") ?: intent.getBooleanExtra("showResult", false)
+        showOrdinary = state?.getBoolean("showOrdinary") ?: intent.getBooleanExtra("ordinarySource", intent.getBooleanExtra("showResult", false))
         tapCount = state?.getInt("tapCount") ?: 0
         hand = state?.getString("hand")?.let(AnglePreset::valueOf) ?: keyboardPreferences.calibrationHand()
         challenge = state?.getString("challenge")
         challengeEdge = state?.getString("challengeEdge")
         exportProfile = state?.getString("exportProfile")
         exportHand = state?.getString("exportHand")?.let(AnglePreset::valueOf)
-        reportDetails = state?.getBoolean("reportDetails") ?: false
+        reportDetails = state?.getBoolean("reportDetails") ?: intent.getBooleanExtra("showMapDetails", false)
         codaMap = state?.getBoolean("codaMap") ?: false
         showHeatmap = state?.getBoolean("showHeatmap") ?: true
         handDrafts = state?.getBundle("handDrafts") ?: Bundle()
@@ -1073,7 +1073,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
             val n = board.ordinaryCount()
             if (n == 0L) return if (keyboardPreferences.getBoolean("statistics", false))
                 "이 손과 배치로 다른 앱에서 입력하면 타점이 쌓입니다."
-                else "평소 타점을 모으려면 설정 → 입력 보정 및 통계 → 이 기기에 통계 저장을 켜세요."
+                else "평소 타점을 모으려면 설정의 ‘평소 입력 통계 저장’을 켜세요."
             return "평소 타점 ${n}회 · 키마다 가장 자주 누른 위치가 노란색입니다."
         }
         val probe = label(mapHint(), 14f)

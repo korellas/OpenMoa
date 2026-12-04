@@ -5,10 +5,13 @@ import android.widget.TextView
 import androidx.core.view.descendants
 import androidx.test.core.app.ActivityScenario
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import org.junit.Test
 import pe.aioo.openmoa.config.KeyDimension
 import pe.aioo.openmoa.config.keyboardPreferences
+import pe.aioo.openmoa.view.ContactBoard
+import pe.aioo.openmoa.stats.DensityMap
 import pe.aioo.openmoa.view.EditableKey
 
 class SettingsNavigationTest {
@@ -16,6 +19,53 @@ class SettingsNavigationTest {
         val root = findViewById<android.view.ViewGroup>(android.R.id.content)
         val text = root.descendants.filterIsInstance<TextView>().first { it.text.toString() == label }
         generateSequence<View>(text) { it.parent as? View }.first { it.isClickable }.performClick()
+    }
+
+    @Test fun homeShowsRecordedTouchesOnTheAppliedMap() {
+        fun SettingsActivity.map() = findViewById<android.view.ViewGroup>(android.R.id.content)
+            .descendants.filterIsInstance<ContactBoard>().single()
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+            var counter = ""
+            var model = ""
+            var priorCount: Long? = null
+            var priorModel: String? = null
+            try {
+                scenario.onActivity { activity ->
+                    val board = activity.map().board
+                    val bins = activity.getSharedPreferences("gesture_counts", 0)
+                    counter = "touch.${board.touchMapScope}.ㄷ.0"
+                    model = board.ordinaryPref
+                    priorCount = if (bins.contains(counter)) bins.getLong(counter, 0) else null
+                    priorModel = activity.keyboardPreferences.getString(model, null)
+                    val cells = board.densityCells.values
+                    val size = (cells.maxOf { it.column } + 1) * (cells.maxOf { it.row } + 1) * DensityMap.SIDE * DensityMap.SIDE
+                    val owners = ByteArray(size) { DensityMap.LETTERS.indexOf('ㅇ').toByte() }
+                    activity.keyboardPreferences.edit().putString(model, java.util.Base64.getEncoder().encodeToString(owners)).apply()
+                    bins.edit().putLong(counter, 7).apply()
+                }
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    val map = activity.map()
+                    assertTrue(map.isShown && map.ordinary)
+                    assertEquals(7L, map.ordinaryCount("ㄷ"))
+                    assertTrue(map.contentDescription.contains("평소 입력 지도"))
+                    val key = map.board.keys.single { it.defaultLabel == "ㄷ" }
+                    assertEquals("ㅇ", map.board.resolvedKey(key.x + key.width / 2f, key.y + key.height / 2f)?.defaultLabel)
+                    activity.choose("측정 문장 ${map.plottedCount}회")
+                    assertFalse(map.ordinary)
+                    assertTrue(map.board.usingDensity)
+                }
+            } finally {
+                scenario.onActivity { activity ->
+                    if (model.isNotEmpty()) {
+                        activity.keyboardPreferences.edit().putString(model, priorModel).apply()
+                        val edit = activity.getSharedPreferences("gesture_counts", 0).edit()
+                        priorCount?.let { edit.putLong(counter, it) } ?: edit.remove(counter)
+                        edit.apply()
+                    }
+                }
+            }
+        }
     }
 
     @Test fun restoringKeyShapePreservesBindingsAndUndoSurvivesRecreation() {
@@ -26,7 +76,7 @@ class SettingsNavigationTest {
             var previousHold: String? = null
             try {
                 scenario.onActivity { activity ->
-                    activity.choose("자판 편집")
+                    if (activity.resources.configuration.screenWidthDp >= 600) activity.choose("자판 편집")
                     activity.choose("영문 자판")
                     val key = activity.findViewById<EditableKey>(R.id.vKey)
                     width = key.geometryPrefix + KeyDimension.WIDTH.name

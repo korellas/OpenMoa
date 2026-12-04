@@ -16,6 +16,8 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import androidx.core.widget.doAfterTextChanged
 import pe.aioo.openmoa.config.*
+import pe.aioo.openmoa.stats.SentenceMeasurements
+import pe.aioo.openmoa.view.ContactBoard
 import pe.aioo.openmoa.stats.InputStatistics
 import pe.aioo.openmoa.view.EditableKey
 import pe.aioo.openmoa.view.KeyLayout
@@ -40,7 +42,8 @@ class SettingsActivity : KeyboardSettingsScreen() {
         CLIPS("클립보드", "기록 저장 및 삭제"),
         ACCURACY("입력 보정 및 통계", "사용 중인 보정, 입력 기록과 측정")
     }
-    private var section: Section? = null
+    private var section = Section.ACCURACY
+    private var ordinarySource: Boolean? = null
     private var setupPanel: LinearLayout? = null
     private var lastSetupLabel: String? = null
     private val scrollPositions = Bundle()
@@ -64,7 +67,8 @@ class SettingsActivity : KeyboardSettingsScreen() {
         selected = state?.getInt("selected") ?: View.NO_ID
         editor = state?.getBoolean("editor") ?: false
         field = KeyDimension.valueOf(state?.getString("field") ?: KeyDimension.WIDTH.name)
-        section = Section.entries.find { it.name == state?.getString("section") }
+        section = Section.entries.find { it.name == state?.getString("section") } ?: Section.ACCURACY
+        ordinarySource = state?.takeIf { it.containsKey("ordinarySource") }?.getBoolean("ordinarySource")
         state?.getBundle("scroll")?.let(scrollPositions::putAll)
         undo = state?.getBundle("undo")
         undoKey = state?.getInt("undoKey", View.NO_ID) ?: View.NO_ID
@@ -78,7 +82,8 @@ class SettingsActivity : KeyboardSettingsScreen() {
         themeEditor?.let { out.putBundle("themeDraft", it.draftState()) }
         rememberScroll()
         out.putBundle("scroll", scrollPositions)
-        out.putString("section", section?.name)
+        out.putString("section", section.name)
+        ordinarySource?.let { out.putBoolean("ordinarySource", it) }
         out.putBundle("undo", undo)
         out.putInt("undoKey", undoKey)
         out.putString("language", language)
@@ -171,7 +176,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
         when {
             themeEditor != null -> themeEditor = null
             editor -> editor = false
-            else -> section = null
+            else -> return
         }
         render()
     }
@@ -269,7 +274,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
 
     override fun onRestart() {
         super.onRestart()
-        if (section == Section.ACCURACY && !editor) render()
+        if ((!wide || section == Section.ACCURACY) && !editor && themeEditor == null) render()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -309,7 +314,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
         scrollViews.clear()
         setupPanel = null
         lastSetupLabel = null
-        handlePageBack(editor || (!wide && section != null), ::backToParent)
+        handlePageBack(editor, ::backToParent)
         val shell = column().apply { isFocusableInTouchMode = true }
         setContentView(shell)
         if (editor) {
@@ -318,28 +323,118 @@ class SettingsActivity : KeyboardSettingsScreen() {
             return
         }
         if (wide) shell.orientation = LinearLayout.HORIZONTAL
-        if (wide || section == null) {
-            val home = pane(shell, "home", if (wide) dp(248) else -1, -1, 0f)
-            pageTitle(home, "한획 설정")
-            setupPanel = settingGroup(home)
-            refreshSetup()
+        val home = pane(shell, "home", if (wide) dp(248) else -1, -1, 0f)
+        pageTitle(home, "한획 설정")
+        setupPanel = settingGroup(home)
+        refreshSetup()
+        if (wide) {
             val list = settingGroup(home)
             for (entry in Section.entries) {
-                settingRow(list, entry.title, entry.summary, wide && entry == (section ?: Section.INPUT)) {
+                settingRow(list, entry.title, entry.summary, entry == section) {
                     section = entry
                     render()
                 }
             }
+            page = pane(shell, section.name, 0, -1, 1f)
+            pageTitle(page, section.title)
+            if (section == Section.ACCURACY) touchOverview()
+            sectionContent(section)
+        } else {
+            page = home
+            touchOverview()
+            for (entry in Section.entries) {
+                heading(page, entry.title)
+                sectionContent(entry)
+            }
         }
-        val current = section ?: if (wide) Section.INPUT else return
-        page = pane(shell, current.name, if (wide) 0 else -1, -1, if (wide) 1f else 0f)
-        pageTitle(page, current.title, back = !wide)
-        when (current) {
+    }
+
+    private fun sectionContent(entry: Section) {
+        when (entry) {
             Section.INPUT -> inputOptions()
             Section.BOARD -> boardSettings()
             Section.THEME -> themeSettings()
             Section.CLIPS -> clipboardSettings()
             Section.ACCURACY -> accuracySettings()
+        }
+    }
+
+    private fun touchOverview() {
+        val display = keyboardProfile
+        val hand = prefs.calibrationHand()
+        val records = SentenceMeasurements(getSharedPreferences("practice_samples", MODE_PRIVATE), "$display.$hand")
+        val map = ContactBoard(this, display, hand, records.contacts())
+        val board = map.board
+        val source = when {
+            board.ordinaryMap != null -> "평소 입력 지도"
+            board.densityMap != null -> "문장 측정 지도"
+            board.virtualBoundaries.isNotEmpty() || board.layers.visible.isNotEmpty() -> "키별 보정 경계"
+            board.boundaryAdjusted -> "격자 보정"
+            else -> "기본 키 경계"
+        }
+        heading(page, "현재 적용된 경계")
+        page.addView(TextView(this).apply { text = "${profileName(display)} · ${hand.label} · $source" })
+        val ordinary = map.ordinaryCount()
+        val measured = map.plottedCount
+        map.ordinary = ordinarySource ?: (ordinary > 0 || measured == 0)
+        val sources = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
+        page.addView(sources)
+        page.addView(map, -1, -2)
+        val hint = TextView(this).apply {
+            setPadding(0, dp(6), 0, dp(4))
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            page.addView(this)
+        }
+        fun legend() = when {
+            map.ordinary && ordinary == 0L -> "이 손과 현재 배치의 평소 입력 타점은 0회입니다. 선은 현재 판정 경계입니다."
+            !map.ordinary && measured == 0 -> "이 화면과 손으로 측정한 문장 타점은 0회입니다. 선은 현재 판정 경계입니다."
+            else -> "선은 현재 판정 경계, 노란색은 각 키에서 자주 누른 위치입니다."
+        }
+        hint.text = legend()
+        lateinit var allKeys: Button
+        allKeys = button(page, "전체 타점 보기") {
+            map.clearSelection()
+            hint.text = legend()
+            allKeys.visibility = View.GONE
+        }.apply { visibility = View.GONE }
+        for ((daily, title) in listOf(true to "평소 입력 ${ordinary}회", false to "측정 문장 ${measured}회")) {
+            sources.addView(RadioButton(this).apply {
+                id = View.generateViewId()
+                minimumHeight = dp(48)
+                text = title
+                isChecked = map.ordinary == daily
+                setOnClickListener {
+                    ordinarySource = daily
+                    map.ordinary = daily
+                    allKeys.visibility = View.GONE
+                    map.clearSelection()
+                    hint.text = legend()
+                }
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        map.contentDescription = "현재 판정 경계와 타점 분포 · $source"
+        map.isClickable = true
+        map.onProbe = { down, coda ->
+            val key = map.selectedKey
+            allKeys.visibility = if (key == null) View.GONE else View.VISIBLE
+            hint.text = if (key == null || down == null) legend() else {
+                val count = if (map.ordinary) map.ordinaryCount(key) else map.selectedContacts().size.toLong()
+                "표시 키 $key · 판정 $down · 타점 ${count}회" +
+                    (if (coda != null && coda != down) " · 홑받침 $coda" else "")
+            }
+        }
+        if (board.codaBoundaries.isNotEmpty()) toggle(page, "홑받침 판정 경계 보기", false) {
+            map.codaMode = it
+            allKeys.visibility = View.GONE
+            map.clearSelection()
+            hint.text = legend()
+        }
+        toggle(page, "평소 입력 통계 저장", prefs.getBoolean("statistics", false)) {
+            prefs.edit().putBoolean("statistics", it).apply()
+        }
+        button(page, "측정 결과와 보정 조정") {
+            startActivity(android.content.Intent(this, PracticeActivity::class.java)
+                .putExtra("showResult", true).putExtra("showMapDetails", true).putExtra("ordinarySource", map.ordinary))
         }
     }
 
@@ -433,23 +528,11 @@ class SettingsActivity : KeyboardSettingsScreen() {
 
     private fun accuracySettings() {
         val settings = settingGroup(page)
-        settingRow(settings, "사용 중인 입력 보정", "${profileName(keyboardProfile)} · ${prefs.calibrationHand().label}") {
-            startActivity(android.content.Intent(this, PracticeActivity::class.java).putExtra("showResult", true))
-        }
         settingRow(settings, "입력 손과 수동 보정", "긋기 방향과 길이 조절") {
             startActivity(android.content.Intent(this, MoaSettingsActivity::class.java))
         }
         heading(page, "평소 입력 기록")
         val history = settingGroup(page)
-        toggle(history, "이 기기에 통계 저장", prefs.getBoolean("statistics", false)) {
-            prefs.edit().putBoolean("statistics", it).apply()
-        }
-        history.addView(TextView(this).apply {
-            text = "켜면 누른 위치와 삭제 후 재입력한 횟수를 모읍니다. 기록을 켜도 키 판정은 그대로입니다."
-            textSize = 14f
-            setTextColor(getColor(R.color.settings_secondary))
-            setPadding(dp(16), 0, dp(16), dp(8))
-        })
         settingRow(history, "기록 보기", "저장된 타점 ${InputStatistics(this).recordedTouches()}회 · 모든 화면") { showStatistics() }
         heading(page, "측정")
         val practice = settingGroup(page)
