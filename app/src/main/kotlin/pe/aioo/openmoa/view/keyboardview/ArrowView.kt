@@ -9,6 +9,7 @@ import pe.aioo.openmoa.R
 import pe.aioo.openmoa.databinding.ArrowViewBinding
 import pe.aioo.openmoa.view.keytouchlistener.FunctionalKeyTouchListener
 import pe.aioo.openmoa.view.message.SpecialKey
+import pe.aioo.openmoa.view.sendKeyMessage
 import pe.aioo.openmoa.view.keytouchlistener.RepeatKeyTouchListener
 import pe.aioo.openmoa.view.keytouchlistener.SimpleKeyTouchListener
 import pe.aioo.openmoa.view.message.SpecialKeyMessage
@@ -134,11 +135,11 @@ class ArrowView : ConstraintLayout {
             languageKey.setOnTouchListener(
                 SimpleKeyTouchListener(context, SpecialKeyMessage(SpecialKey.LANGUAGE))
             )
-            hanjaNumberPunctuationKey.setOnTouchListener(
-                SimpleKeyTouchListener(
-                    context, SpecialKeyMessage(SpecialKey.HANJA_NUMBER_PUNCTUATION)
-                )
-            )
+            hanjaNumberPunctuationKey.apply {
+                contentDescription = "기호 전환, 길게 누르면 한자 변환"
+                setOnClickListener { sendKeyMessage(SpecialKeyMessage(SpecialKey.HANJA_NUMBER_PUNCTUATION)) }
+                setOnLongClickListener { sendKeyMessage(SpecialKeyMessage(SpecialKey.HANJA)); true }
+            }
             spaceKey.setOnTouchListener(SimpleKeyTouchListener(context, StringKeyMessage(" ")))
             enterKey.setOnTouchListener(
                 SimpleKeyTouchListener(context, SpecialKeyMessage(SpecialKey.ENTER))

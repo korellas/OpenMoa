@@ -65,6 +65,9 @@ enum class BoardPosition(val label: String) {
     FULL("전체 폭"), LEFT("왼쪽"), RIGHT("오른쪽"), SPLIT("좌우 분할"), CENTER("가운데")
 }
 
+internal fun SharedPreferences.numberPosition(profile: String): BoardPosition? =
+    getString("numberPosition.$profile", null)?.let(BoardPosition::valueOf)
+
 fun SharedPreferences.boardPosition(profile: String, language: String): BoardPosition {
     val initial = when {
         profile != "wide" -> BoardPosition.FULL
@@ -105,7 +108,7 @@ val assignableFunctions = mapOf(
     SpecialKey.COPY to "복사", SpecialKey.PASTE to "붙여넣기", SpecialKey.CUT to "잘라내기",
     SpecialKey.SELECT_ALL to "전체 선택", SpecialKey.BACKSPACE to "지우기", SpecialKey.ENTER to "엔터",
     SpecialKey.LANGUAGE to "한/영", SpecialKey.HANJA_NUMBER_PUNCTUATION to "기호 전환",
-    SpecialKey.ARROW to "방향키", SpecialKey.EMOJI to "이모지", SpecialKey.SETTINGS to "설정"
+    SpecialKey.HANJA to "한자 변환", SpecialKey.ARROW to "방향키", SpecialKey.EMOJI to "이모지", SpecialKey.SETTINGS to "설정"
 )
 
 enum class AnglePreset(val label: String) {

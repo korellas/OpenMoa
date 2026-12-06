@@ -14,8 +14,10 @@ import pe.aioo.openmoa.config.boardPosition
 import pe.aioo.openmoa.config.boardWidth
 import pe.aioo.openmoa.config.keyboardPreferences
 import pe.aioo.openmoa.config.keyboardProfile
+import pe.aioo.openmoa.config.numberPosition
 import pe.aioo.openmoa.databinding.NumberViewBinding
 import pe.aioo.openmoa.view.message.SpecialKey
+import pe.aioo.openmoa.view.sendKeyMessage
 import pe.aioo.openmoa.view.keytouchlistener.RepeatKeyTouchListener
 import pe.aioo.openmoa.view.keytouchlistener.SimpleKeyTouchListener
 import pe.aioo.openmoa.view.message.SpecialKeyMessage
@@ -48,13 +50,19 @@ class NumberView : FrameLayout {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val params = binding.root.layoutParams as LayoutParams
         val prefs = context.keyboardPreferences
-        val position = when (val saved = prefs.boardPosition(profile, "ko")) {
+        val numberPosition = prefs.numberPosition(profile)
+        val position = numberPosition ?: when (val saved = prefs.boardPosition(profile, "ko")) {
             BoardPosition.SPLIT -> BoardPosition.RIGHT
             else -> saved
         }
-        if (profile == "wide" && MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) {
+        if ((profile == "wide" || numberPosition != null) && MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) {
             val available = MeasureSpec.getSize(widthMeasureSpec)
-            val span = available * prefs.boardWidth(profile, "ko", position) / 100
+            val widthPercent = when {
+                numberPosition == null -> prefs.boardWidth(profile, "ko", position)
+                profile == "wide" -> 54
+                else -> 88
+            }
+            val span = available * widthPercent / 100
             val margin = minOf(available - span, available * prefs.boardMargin(profile, "ko") / 100)
             params.width = span
             params.gravity = when (position) {
@@ -98,11 +106,11 @@ class NumberView : FrameLayout {
             languageKey.setOnTouchListener(
                 SimpleKeyTouchListener(context, SpecialKeyMessage(SpecialKey.LANGUAGE))
             )
-            hanjaNumberPunctuationKey.setOnTouchListener(
-                SimpleKeyTouchListener(
-                    context, SpecialKeyMessage(SpecialKey.HANJA_NUMBER_PUNCTUATION)
-                )
-            )
+            hanjaNumberPunctuationKey.apply {
+                contentDescription = "기호 전환, 길게 누르면 한자 변환"
+                setOnClickListener { sendKeyMessage(SpecialKeyMessage(SpecialKey.HANJA_NUMBER_PUNCTUATION)) }
+                setOnLongClickListener { sendKeyMessage(SpecialKeyMessage(SpecialKey.HANJA)); true }
+            }
             zeroKey.input("0")
             spaceKey.setOnTouchListener(SimpleKeyTouchListener(context, StringKeyMessage(" ")))
             enterKey.setOnTouchListener(

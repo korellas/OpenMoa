@@ -341,8 +341,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
             sectionContent(section)
         } else {
             page = home
-            touchOverview()
-            val anchors = mutableMapOf<String, View>("지도" to home)
+            val anchors = mutableMapOf("지도" to touchOverview())
             for (entry in Section.entries) {
                 anchors[entry.shortcut] = heading(page, entry.title)
                 sectionContent(entry)
@@ -351,6 +350,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
             shell.addView(bar, -1, -2)
             val links = LinearLayout(this)
             bar.addView(links)
+            var highlight: android.animation.ObjectAnimator? = null
             for ((name, target) in anchors) {
                 val link = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
                     text = name
@@ -360,7 +360,16 @@ class SettingsActivity : KeyboardSettingsScreen() {
                     minHeight = dp(48)
                     setPadding(dp(6), 0, dp(6), 0)
                     contentDescription = "$name 바로가기"
-                    setOnClickListener { scrollViews.getValue("home").scrollTo(0, target.top) }
+                    setOnClickListener {
+                        scrollViews.getValue("home").scrollTo(0, if (name == "지도") 0 else target.top)
+                        highlight?.end()
+                        highlight = android.animation.ObjectAnimator.ofArgb(target, "textColor",
+                            accent, accent, target.currentTextColor).apply {
+                            duration = 1200
+                            start()
+                        }
+                        target.announceForAccessibility(target.text)
+                    }
                 }
                 links.addView(link, LinearLayout.LayoutParams(-2, -2, 1f))
             }
@@ -377,7 +386,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
         }
     }
 
-    private fun touchOverview() {
+    private fun touchOverview(): TextView {
         val display = keyboardProfile
         val hand = prefs.calibrationHand()
         val records = SentenceMeasurements(getSharedPreferences("practice_samples", MODE_PRIVATE), "$display.$hand")
@@ -387,11 +396,13 @@ class SettingsActivity : KeyboardSettingsScreen() {
             board.ordinaryMap != null -> "평소 입력 지도"
             board.densityMap != null -> "문장 측정 지도"
             board.virtualBoundaries.isNotEmpty() || board.layers.visible.isNotEmpty() -> "키별 보정 경계"
+            board.usingDeleteEdge -> "지우기 경계"
             board.boundaryAdjusted -> "격자 보정"
             else -> "기본 키 경계"
         }
-        heading(page, "현재 적용된 경계")
-        page.addView(TextView(this).apply { text = "$source 적용 중 · ${profileName(display)} · 보정 손 ${hand.label}" })
+        val title = heading(page, "현재 적용된 경계")
+        page.addView(TextView(this).apply { text = "$source 적용 중 · ${profileName(display)} · 보정 손 ${hand.label}" +
+            (if (board.usingDeleteEdge && source != "지우기 경계") " · 지우기 경계 보정 중" else "") })
         val ordinary = map.ordinaryCount()
         val measured = map.plottedCount
         map.ordinary = ordinarySource ?: (ordinary > 0 || measured == 0)
@@ -447,6 +458,14 @@ class SettingsActivity : KeyboardSettingsScreen() {
                     (if (coda != null && coda != down) " · 홑받침 $coda" else "")
             }
         }
+        if (board.supportsDeleteCheck) {
+            if (board.usingDeleteEdge) button(page, "지우기 경계 보정 해제") {
+                prefs.edit().remove(board.deleteEdgePref).apply()
+                render()
+            } else button(page, "지우기와 ㅣ 경계 확인") { withKeyboard {
+                startActivity(android.content.Intent(this, PracticeActivity::class.java).putExtra("deleteEdgeCheck", true))
+            } }
+        }
         if (board.codaBoundaries.isNotEmpty()) toggle(page, "홑받침 판정 경계 보기", false) {
             map.codaMode = it
             allKeys.visibility = View.GONE
@@ -460,6 +479,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
             startActivity(android.content.Intent(this, PracticeActivity::class.java)
                 .putExtra("showResult", true).putExtra("showMapDetails", true).putExtra("ordinarySource", map.ordinary))
         }
+        return title
     }
 
     private fun inputOptions() {
@@ -504,6 +524,16 @@ class SettingsActivity : KeyboardSettingsScreen() {
         val boards = settingGroup(page)
         settingRow(boards, "한글 자판", "자음·모음 키와 배치") { openEditor("ko") }
         settingRow(boards, "영문 자판", "알파벳·숫자 키와 배치") { openEditor("en") }
+        val numberPositions = listOf(null, BoardPosition.LEFT, BoardPosition.RIGHT)
+        val defaultLabel = if (profile == "wide") "한글 자판 따름" else "전체 폭"
+        val labels = numberPositions.map { it?.label ?: defaultLabel }
+        val selectedPosition = numberPositions.indexOf(prefs.numberPosition(profile))
+        settingRow(boards, "숫자패드 위치", labels[selectedPosition]) {
+            choices("숫자패드 위치", labels, selectedPosition) {
+                prefs.edit().putString("numberPosition.$profile", numberPositions[it]?.name).apply()
+                render()
+            }
+        }
         val heights = listOf(240, 280, 320)
         val names = listOf("낮게", "표준", "높게")
         val index = heights.indexOf(prefs.getInt("heightDp.$profile", 280)).coerceAtLeast(0)

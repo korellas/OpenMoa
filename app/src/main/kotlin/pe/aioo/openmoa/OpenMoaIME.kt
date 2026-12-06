@@ -20,6 +20,10 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+import android.view.inputmethod.InputConnection
+import pe.aioo.openmoa.hangul.HanjaDictionary
+import pe.aioo.openmoa.hangul.HanjaReading
+import pe.aioo.openmoa.view.HanjaPanel
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InlineSuggestionsRequest
@@ -57,6 +61,10 @@ class OpenMoaIME : InputMethodService() {
 
     private lateinit var binding: OpenMoaImeBinding
     private lateinit var keyboardViews: Map<IMEMode, View>
+    private val hanjaDictionary by lazy {
+        HanjaDictionary(assets.open("hanja.txt").bufferedReader().use { it.readText() })
+    }
+    private var hanjaPanel: HanjaPanel? = null
     private val clipboardHistory by lazy { ClipboardHistory(this) }
     private val otpEngine by lazy { ClipboardOtp(applicationContext) }
     private val otpWorker = Executors.newSingleThreadExecutor()
@@ -165,6 +173,55 @@ class OpenMoaIME : InputMethodService() {
         return runCatching {
             connection.commitContent(content, android.view.inputmethod.InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null)
         }.getOrDefault(false)
+    }
+
+    private fun InputConnection.hanjaReading(): HanjaReading? {
+        val surrounding = getSurroundingText(HanjaReading.WINDOW, 0, 0)
+        if (surrounding != null && surrounding.offset >= 0) {
+            return HanjaReading.from(surrounding.text, surrounding.selectionStart, surrounding.selectionEnd, surrounding.offset)
+        }
+        val extracted = getExtractedText(ExtractedTextRequest().apply { hintMaxChars = HanjaReading.WINDOW }, 0)
+            ?: return null
+        val text = extracted.text ?: return null
+        if (extracted.partialStartOffset >= 0) return null
+        return HanjaReading.from(text, extracted.selectionStart, extracted.selectionEnd, extracted.startOffset)
+    }
+
+    private fun showHanja() {
+        val connection = currentInputConnection ?: return
+        val type = currentInputEditorInfo.inputType
+        if ((type and InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT ||
+            (type and InputType.TYPE_MASK_VARIATION) in listOf(InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) {
+            android.widget.Toast.makeText(this, "일반 텍스트 입력란에서 한자를 변환할 수 있습니다.", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        finishComposing()
+        val input = connection.hanjaReading()
+        val panel = HanjaPanel(themedContext ?: this) { setKeyboard(imeMode) }
+        hanjaPanel = panel
+        binding.keyboardFrameLayout.setKeyboardView(panel)
+        if (input == null) {
+            panel.message("변환할 한글을 입력하거나 선택하세요.")
+            return
+        }
+        fun active() = hanjaPanel === panel && currentInputConnection === connection && isInputViewShown
+        java.util.concurrent.CompletableFuture.supplyAsync { hanjaDictionary.lookup(input) }
+            .whenCompleteAsync({ match, error ->
+                if (!active()) return@whenCompleteAsync
+                when {
+                    error != null -> panel.message("한자 사전을 열 수 없습니다.")
+                    match == null -> panel.message("‘${input.text}’에 해당하는 한자가 없습니다.")
+                    else -> panel.show(match) { word ->
+                        if (active()) {
+                            val unchanged = connection.hanjaReading() == input
+                            val sent = unchanged && connection.replaceText(input.end - match.reading.length, input.end, word, 1, null)
+                            setKeyboard(imeMode)
+                            if (!sent) android.widget.Toast.makeText(this, "원문이나 커서 위치를 확인하고 다시 변환하세요.", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }, mainExecutor)
     }
 
     private fun showInsertPanel(images: Boolean) {
@@ -305,6 +362,10 @@ class OpenMoaIME : InputMethodService() {
                 if (key != SpecialKey.BACKSPACE && key != SpecialKey.ENTER) statistics.finishCoda(null)
                 // Process for special key
                 when (key) {
+                    SpecialKey.HANJA -> {
+                        showHanja()
+                        return
+                    }
                     SpecialKey.CLIPBOARD, SpecialKey.IMGBB -> {
                         showInsertPanel(key == SpecialKey.IMGBB)
                         return
@@ -551,6 +612,7 @@ class OpenMoaIME : InputMethodService() {
 
     private fun setKeyboard(mode: IMEMode) {
         insertPanel = null
+        hanjaPanel = null
         finishComposing()
         keyboardViews[mode]?.let {
             when (it) {
@@ -772,7 +834,7 @@ class OpenMoaIME : InputMethodService() {
         otpViewActive = false
         renderClipboardOtp()
         if (::binding.isInitialized) binding.keyboardFrameLayout.keyPreview.dismiss()
-        if (insertPanel != null) setKeyboard(imeMode)
+        if (insertPanel != null || hanjaPanel != null) setKeyboard(imeMode)
         if (::keyboardViews.isInitialized) {
             val board = keyboardViews[imeMode]?.findViewById<View>(R.id.constraintLayout)
             (board as? pe.aioo.openmoa.view.KeyLayout)?.keys?.forEach { it.cancelHold() }

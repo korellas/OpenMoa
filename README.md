@@ -35,9 +35,9 @@
 
 ### 실사용이 가능한가요?
 
-한자 입력기와 추가로 구현하고자 하는 이모지 입력기 외에는 기존 모아키 동작이
-전부 구현 완료되어서 실사용이 가능하다고 판단하고 있습니다. 의도대로 동작하지
-않는다면 구현상의 버그입니다. 사용 중 문제가 발생한다면 이슈를 남겨주세요!
+한글을 입력하거나 선택한 뒤 기호 키를 길게 누르면 한자 후보가 열립니다.
+예를 들어 ‘수도’에서 ‘首 머리 수 · 都 도읍 도’를 확인하고 首都를 누르면 해당 단어가 바뀝니다.
+한자 사전은 기기에 포함되어 오프라인에서도 사용할 수 있습니다. 사용 중 문제가 발생한다면 이슈를 남겨주세요!
 
 ### 어떻게 사용할 수 있나요?
 
@@ -59,10 +59,12 @@
 이 프로젝트는 다음 오픈 소스 프로젝트의 코드를 포함합니다:
 
 - [HangulParser][5] (MIT License)
+- [libhangul 한자 사전][6] (BSD 3-Clause, 저작권 및 배포 조건은 사전 파일에 포함)
 
 [1]: https://www.youtube.com/watch?v=Mcz0sSz1Ky4
 [2]: https://doi.org/10.8080/1020110078022
 [3]: https://www.law.go.kr/%EB%B2%95%EB%A0%B9/%ED%8A%B9%ED%97%88%EB%B2%95
 [4]: https://developer.android.com/studio
 [5]: https://github.com/kimkevin/HangulParser
+[6]: https://github.com/libhangul/libhangul/blob/main/data/hanja/hanja.txt
 [101]: https://github.com/AiOO/OpenMoa/actions/workflows/test.yml/badge.svg

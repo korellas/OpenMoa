@@ -222,7 +222,7 @@ class OpenMoaView : ConstraintLayout {
                     if (ev.action == MotionEvent.ACTION_DOWN ||
                         (ev.action == MotionEvent.ACTION_MOVE && touchedMoeum != null)
                     ) {
-                        val key = if (board.usingDensity) board.resolvedKey(x,y) else
+                        val key = if (board.usingDensity || board.usingDeleteEdge) board.resolvedKey(x,y) else
                             listOf(binding.iKey, binding.euKey, binding.araeaKey).firstOrNull {
                                 x >= it.left && x < it.right && y >= it.top && y < it.bottom
                             }

@@ -122,11 +122,13 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
         })
 
     private fun functionFor(press: String): String? {
-        if (board.isSymbolBoard) return null
+        if (board.isSymbolBoard) return if (press == "hold" && id == R.id.hanjaNumberPunctuationKey)
+            SpecialKey.HANJA.name else null
         val prefix = "$keyId.$press"
         if (prefs.contains("$prefix.text")) return null
         return prefs.getString("$prefix.function",
             if (press == "hold") when (id) {
+                R.id.hanjaNumberPunctuationKey -> SpecialKey.HANJA.name
                 R.id.emojiKey -> SpecialKey.EMOJI.name
                 R.id.caretKey -> SpecialKey.CLIPBOARD.name
                 R.id.pieupKey -> SpecialKey.IMGBB.name
@@ -166,6 +168,7 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
         holdLabel = assignmentLabel("hold")
         val holdFunction = functionFor("hold")
         holdCaption = if (holdFunction == SpecialKey.CLIPBOARD.name) null
+            else if (holdFunction == SpecialKey.HANJA.name) "漢"
             else if (holdFunction == SpecialKey.IMGBB.name) "ImgBB"
             else holdLabel?.lineSequence()?.firstOrNull()?.trim()
         contentDescription = tapLabel ?: when (id) {

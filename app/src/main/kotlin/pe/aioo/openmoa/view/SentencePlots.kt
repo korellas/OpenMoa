@@ -90,7 +90,7 @@ internal class ContactBoard(context: Context, profile: String, hand: AnglePreset
                 kotlin.math.ceil(v.toDouble() * size / total - .5).toInt().coerceIn(0, size)
             val xs = edge(key.left, board.width, cols) until edge(key.right, board.width, cols)
             val ys = edge(key.top, board.height, rows) until edge(key.bottom, board.height, rows)
-            val corrected = board.usingDensity || key.defaultLabel in donors
+            val corrected = board.usingDensity || (board.usingDeleteEdge && key.id == pe.aioo.openmoa.R.id.iKey) || key.defaultLabel in donors
             for (j in ys) for (i in xs) {
                 val n = j * cols + i
                 owners[n] = key.id

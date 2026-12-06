@@ -102,7 +102,26 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
         return PhysicalTouch(label, (x-box.l)/box.width, (y-box.t)/box.height, layoutId, prompt, x, y, box)
     }
 
+    private var deleteKey: EditableKey? = null
+    private var vowelKey: EditableKey? = null
+    internal val supportsDeleteCheck get() = deleteKey != null && vowelKey != null
+    internal val deleteEdgePref get() = "deleteEdge.v1.$touchMapScope.${(ordinaryMap ?: densityMap)?.id ?: "base"}"
+    private var deleteMask = 0
+    internal val usingDeleteEdge get() = deleteMask != 0 && previewDensity == null && supportsDeleteCheck
+
+    internal fun deleteEdgeCell(x: Float, y: Float): Int {
+        val key = vowelKey ?: return -1
+        return DeleteEdgeTrial.cell((x-key.left)/key.width, (y-key.top)/key.height)
+    }
+
     internal fun resolvedKey(x: Float, y: Float): EditableKey? {
+        val original = baseKey(x,y)
+        if (usingDeleteEdge && original === vowelKey && DeleteEdgeTrial.contains(deleteMask, deleteEdgeCell(x,y)))
+            return deleteKey
+        return original
+    }
+
+    private fun baseKey(x: Float, y: Float): EditableKey? {
         if (usingDensity) {
             val hit = physicalIndex?.at(x,y) ?: return null
             if (visibleCoordinates) {
@@ -127,7 +146,7 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
         val action = event.actionMasked
         val i = event.actionIndex
         if (action == MotionEvent.ACTION_DOWN) {
-            virtualStream = onSentenceDown != null && (usingDensity || virtualBoundaries.isNotEmpty())
+            virtualStream = onSentenceDown != null && (usingDensity || usingDeleteEdge || virtualBoundaries.isNotEmpty())
             owners.clear()
             pressedAt.clear()
         }
@@ -453,6 +472,13 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
             ordinaryMap = ordinary?.let { DensityMap.decode(densityCells, it, adaptive.boxes.keys) }
             ordinaryEncoding = ordinary
         }
+        val backspace = group.firstOrNull { it.id == R.id.backspaceKey && !it.hasAssignment }
+        val vowel = group.firstOrNull { it.id == R.id.iKey && !it.hasAssignment }
+        val adjacent = backspace != null && vowel != null && backspace.bottom == vowel.top &&
+            backspace.left == vowel.left && backspace.right == vowel.right
+        deleteKey = backspace.takeIf { adjacent }
+        vowelKey = vowel.takeIf { adjacent }
+        deleteMask = if (adjacent) prefs.getInt(deleteEdgePref, 0) else 0
         val commonRules = if (usingDensity) layers.visible else layers.visible + virtualBoundaries
         val codaRules = if (enabled) prefs.getStringSet("codaRules.$adaptiveScope", emptySet()).orEmpty()
             .mapNotNull(ContactBoundary::decode) else emptyList()
@@ -470,6 +496,6 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
             densityKeys = emptyMap()
             physicalIndex = null
         }
-        boundaryAdjusted = usingDensity || gridApplied || layers.visible.isNotEmpty() || virtualBoundaries.isNotEmpty()
+        boundaryAdjusted = usingDensity || usingDeleteEdge || gridApplied || layers.visible.isNotEmpty() || virtualBoundaries.isNotEmpty()
     }
 }

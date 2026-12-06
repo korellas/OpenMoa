@@ -84,7 +84,7 @@ class KeyboardFeedbackTest {
             val margin = "boardMargin.wide.ko"
             val previous = prefs.all
             try {
-                prefs.edit().putInt(width, 45).putInt(margin, 8).apply()
+                prefs.edit().remove("numberPosition.wide").putInt(width, 45).putInt(margin, 8).apply()
                 for ((alignment, expectedLeft) in listOf(BoardPosition.LEFT to 80,
                     BoardPosition.CENTER to 275, BoardPosition.RIGHT to 470)) {
                     prefs.edit().putString(position, alignment.name).apply()
@@ -99,10 +99,67 @@ class KeyboardFeedbackTest {
             } finally {
                 prefs.edit().apply {
                     (previous[position] as? String)?.let { putString(position, it) } ?: remove(position)
+                    putString("numberPosition.wide", previous["numberPosition.wide"] as? String)
                     for (key in listOf(width, margin)) {
                         (previous[key] as? Int)?.let { putInt(key, it) } ?: remove(key)
                     }
                 }.apply()
+            }
+        }
+    }
+
+    @Test fun bottomRowFitsWhenImeHeightIsConstrained() {
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        instrument.runOnMainSync {
+            val ctx = keyboardContext(instrument.targetContext)
+            val root = android.view.LayoutInflater.from(ctx).inflate(R.layout.open_moa_ime, null)
+            val frame = root.findViewById<KeyboardFrameLayout>(R.id.keyboardFrameLayout)
+            val board = QuertyView(ctx)
+            frame.setKeyboardView(board)
+            val requested = frame.layoutParams.height
+            root.setPadding(0, 0, 0, 24)
+            for (limit in listOf(requested + 100, requested - 40, requested + 100)) {
+                root.measure(View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(limit, View.MeasureSpec.AT_MOST))
+                root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+                assertEquals(minOf(requested, limit - root.paddingBottom), frame.height)
+                val enter = board.findViewById<View>(R.id.enterKey)
+                assertTrue(enter.height > 0 && enter.bottom <= frame.height)
+            }
+        }
+    }
+
+    @Test fun numberPadPlacementAndDigitWidthsOnBothScreens() {
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        instrument.runOnMainSync {
+            val ctx = keyboardContext(instrument.targetContext)
+            val prefs = ctx.keyboardPreferences
+            for (profile in listOf("compact", "wide")) {
+                val key = "numberPosition.$profile"
+                val previous = prefs.getString(key, null)
+                try {
+                    val pad = NumberView(ctx).also { it.profile = profile }
+                    val grid = pad.findViewById<View>(R.id.constraintLayout)
+                    var left = 0
+                    for (position in listOf(BoardPosition.LEFT, BoardPosition.RIGHT)) {
+                        prefs.edit().putString(key, position.name).apply()
+                        pad.requestLayout()
+                        pad.measure(View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY))
+                        pad.layout(0, 0, 1000, 360)
+                        if (position == BoardPosition.LEFT) left = grid.left else {
+                            assertTrue(grid.left > left)
+                            assertEquals(left, pad.width - grid.right)
+                        }
+                        for ((digit, symbol) in listOf(R.id.oneKey to R.id.plusKey,
+                            R.id.fourKey to R.id.dotKey, R.id.nineKey to R.id.slashKey,
+                            R.id.zeroKey to R.id.spaceKey)) {
+                            assertTrue(pad.findViewById<View>(digit).width > pad.findViewById<View>(symbol).width)
+                        }
+                    }
+                } finally {
+                    prefs.edit().putString(key, previous).apply()
+                }
             }
         }
     }

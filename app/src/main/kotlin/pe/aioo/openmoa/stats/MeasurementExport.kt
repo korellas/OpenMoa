@@ -70,6 +70,13 @@ internal class MeasurementExport(profile: String, hand: AnglePreset, board: KeyL
             .put("savedGridPercent", prefs.getString("touchGrid.$scope", null) ?: JSONObject.NULL)
             .put("savedBoundary", prefs.getString("touchBoundary.$scope", null) ?: JSONObject.NULL)
             .put("densityMapId",board.activeDensity?.id ?: JSONObject.NULL)
+            .put("deleteEdgeVowelCells", JSONArray().apply {
+                if (board.usingDeleteEdge) {
+                    val mask = prefs.getInt(board.deleteEdgePref, 0)
+                    for (cell in 0 until InputStatistics.TOUCH_GRID * InputStatistics.TOUCH_GRID)
+                        if (DeleteEdgeTrial.contains(mask, cell)) put(cell)
+                }
+            })
             .put("ordinaryTouchGrid", JSONObject().put("scope", board.touchMapScope)
                 .put("binsPerAxis", InputStatistics.TOUCH_GRID).put("rowMajorCountsByPhysicalKey", histograms))
             .put("ordinaryGestureBins", JSONObject().put("scope", board.touchMapScope)

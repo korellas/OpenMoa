@@ -29,4 +29,5 @@ enum class SpecialKey {
     SELECT_ARROW_DOWN,
     SELECT_END,
     SELECT_HOME,
+    HANJA,
 }
