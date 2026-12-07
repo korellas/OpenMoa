@@ -17,6 +17,7 @@ import pe.aioo.openmoa.config.keyboardContext
 import pe.aioo.openmoa.config.keyboardHeightPx
 import pe.aioo.openmoa.config.keyboardProfile
 import pe.aioo.openmoa.config.keyboardPreferences
+import pe.aioo.openmoa.view.EditableKey
 import pe.aioo.openmoa.view.KeyboardFrameLayout
 import pe.aioo.openmoa.view.keyboardview.NumberView
 import pe.aioo.openmoa.view.keyboardview.PhoneView
@@ -25,6 +26,33 @@ import pe.aioo.openmoa.view.keyboardview.qwerty.QuertyView
 import pe.aioo.openmoa.view.message.StringKeyMessage
 
 class KeyboardFeedbackTest {
+    @Test fun spaceHoldDefaultsToEmojiAndHonorsSavedBindings() {
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        instrument.runOnMainSync {
+            val ctx = keyboardContext(instrument.targetContext)
+            val english = QuertyView(ctx)
+            val keys = listOf(OpenMoaView(ctx).findViewById<EditableKey>(R.id.spaceKey),
+                english.findViewById<EditableKey>(R.id.spaceKey), english.findViewById<EditableKey>(R.id.splitSpaceKey))
+            val prefs = ctx.keyboardPreferences
+            for (key in keys) {
+                val function = "${key.keyId}.hold.function"
+                val text = "${key.keyId}.hold.text"
+                val previousFunction = prefs.getString(function, null)
+                val previousText = prefs.getString(text, null)
+                try {
+                    prefs.edit().remove(function).remove(text).apply()
+                    assertEquals("이모지", key.assignmentLabel("hold"))
+                    prefs.edit().putString(function, "ARROW").apply()
+                    assertEquals("방향키", key.assignmentLabel("hold"))
+                    prefs.edit().remove(function).putString(text, "직접 지정").apply()
+                    assertEquals("직접 지정", key.assignmentLabel("hold"))
+                } finally {
+                    prefs.edit().putString(function, previousFunction).putString(text, previousText).apply()
+                }
+            }
+        }
+    }
+
     @Test fun englishAutoCapitalizationIsOptInAndPreservesManualShift() {
         val instrument = InstrumentationRegistry.getInstrumentation()
         instrument.runOnMainSync {

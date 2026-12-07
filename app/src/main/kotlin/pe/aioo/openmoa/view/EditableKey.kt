@@ -133,10 +133,9 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
         return prefs.getString("$prefix.function",
             if (press == "hold") when (id) {
                 R.id.hanjaNumberPunctuationKey -> SpecialKey.HANJA.name
-                R.id.emojiKey -> SpecialKey.EMOJI.name
+                R.id.emojiKey, R.id.spaceKey, R.id.splitSpaceKey -> SpecialKey.EMOJI.name
                 R.id.caretKey -> SpecialKey.CLIPBOARD.name
                 R.id.pieupKey -> SpecialKey.IMGBB.name
-                R.id.spaceKey, R.id.splitSpaceKey -> SpecialKey.ARROW.name
                 else -> null
             } else null)
     }
