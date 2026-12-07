@@ -12,6 +12,8 @@
     <attr name="holdAlternates" format="string" />
     <attr name="functionKey" format="boolean" />
 
+    <attr name="vowelSurface" format="color" />
+    <attr name="functionInk" format="color" />
     <attr name="enterInk" format="color|reference" />
     <attr name="enterSurface" format="color|reference" />
     <attr name="functionKeyBackground" format="color" />

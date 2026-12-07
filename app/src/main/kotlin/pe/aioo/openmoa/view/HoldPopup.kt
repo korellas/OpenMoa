@@ -1,6 +1,5 @@
 package pe.aioo.openmoa.view
 
-import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
@@ -9,7 +8,6 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
-import androidx.core.graphics.ColorUtils
 import com.google.android.material.color.MaterialColors
 import pe.aioo.openmoa.R
 import kotlin.math.roundToInt
@@ -25,8 +23,6 @@ internal class HoldPopup(
     private fun dp(v: Int) = (v * anchor.resources.displayMetrics.density).roundToInt()
     private val surface = MaterialColors.getColor(anchor, R.attr.keyBackground)
     private val textColor = MaterialColors.getColor(anchor, R.attr.keyForeground)
-    private val accent = MaterialColors.getColor(anchor, R.attr.keyForegroundLocked)
-    private val activeText = if (ColorUtils.calculateLuminance(accent) > .18) Color.BLACK else Color.WHITE
     private fun shape(color: Int) = GradientDrawable().apply {
         cornerRadius = dp(9).toFloat()
         setColor(color)
@@ -94,8 +90,8 @@ internal class HoldPopup(
         }
         selected = index
         cells.getOrNull(index)?.apply {
-            background = shape(accent)
-            setTextColor(activeText)
+            background = shape(textColor)
+            setTextColor(surface)
             isSelected = true
         }
     }

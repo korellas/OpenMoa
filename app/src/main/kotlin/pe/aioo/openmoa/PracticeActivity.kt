@@ -59,7 +59,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
     }
 
     private enum class Screen { START, DIRECTION, REPORT, LENGTH, COMPOUND, TEXT, KEY_TAPS, ANGLE_CHECK, DELETE_EDGE }
-    private val consonants = "ㅃㅉㄸㄲㅆㅂㅈㄷㄱㅅㅁㄴㅇㄹㅎㅋㅌㅊㅍ".toSet()
+    private val consonants = SentenceReview.CONSONANTS.toSet()
     private var screen = Screen.TEXT
     private var handChosen = false
     private lateinit var hand: AnglePreset
@@ -117,7 +117,8 @@ class PracticeActivity : KeyboardSettingsScreen() {
         angleKeys = state?.getString("angleKeys").orEmpty()
         showOrdinary = state?.getBoolean("showOrdinary") ?: intent.getBooleanExtra("ordinarySource", intent.getBooleanExtra("showResult", false))
         tapCount = state?.getInt("tapCount") ?: 0
-        hand = state?.getString("hand")?.let(AnglePreset::valueOf) ?: keyboardPreferences.calibrationHand()
+        hand = state?.getString("hand")?.let(AnglePreset::valueOf) ?: intent.getStringExtra("reviewHand")?.let { name -> AnglePreset.entries.find { it.name == name && it != AnglePreset.CUSTOM } }
+            ?: keyboardPreferences.calibrationHand()
         challenge = state?.getString("challenge")
         challengeEdge = state?.getString("challengeEdge")
         exportProfile = state?.getString("exportProfile")
@@ -1550,65 +1551,27 @@ class PracticeActivity : KeyboardSettingsScreen() {
     }
 
     private fun sentenceCorrections(data: List<SentenceStroke>, rawContacts: List<KeyContact>) {
-        val prefs = keyboardPreferences
-        val scope = "$keyboardProfile.$hand"
-        val angleKey = "calibrated.$scope.*"
-        val lengthKey = "distance.$scope.*"
-        val touchKey = "touchBoundary.$scope"
-        val board = ContactBoard(this, keyboardProfile, hand, rawContacts)
-        val contacts = board.contacts
-        val analysis = SentenceCalibration(data,
-            useAngle = { !prefs.contains("calibrated.$scope.$it") },
-            useLength = { !prefs.contains("distance.$scope.$it") })
-        val current = prefs.keyAngles(keyboardProfile, "*", hand)
-        val trial = measurements
-        val baseline = current.sectorEdges().joinToString(",")
-        val excluded = consonants.map(Char::toString).filter { prefs.contains("calibrated.$scope.$it") }.toSet()
-        val frozen = trial.shadowEnds != null && trial.shadowBaseline == baseline &&
-            trial.trainingCount in 0..data.size && trial.excludedAngleKeys == excluded
-        val trainingCount = if (frozen) trial.trainingCount else data.size
-        val training = if (trainingCount == data.size) analysis else
-            SentenceCalibration(data.take(trainingCount), useAngle = { it !in excluded })
-        val angleFit = training.fit(current)
-        val angle = angleFit?.angles?.takeIf { differs(current, it) }
+        SentenceReview(this, keyboardProfile, hand, data, rawContacts).renderCorrections()
+    }
+
+    private fun SentenceReview.renderCorrections() {
         val ends = angle?.encodedEnds()
         if (!frozen && (ends != null || trial.shadowEnds != null)) {
             trial.setAngleTrial(baseline, ends, trainingCount, excluded)
-            pe.aioo.openmoa.stats.InputStatistics(this).resetAngleComparison(scope)
+            pe.aioo.openmoa.stats.InputStatistics(this@PracticeActivity).resetAngleComparison(scope)
         }
-        val currentLength = keyDistanceDp(keyboardProfile, "*", hand).roundToInt()
-        val length = analysis.length()
-        val savedBoundary = ContactBoundary.read(prefs, scope)
-        val automatic = board.board.layers
-        val hasAutomatic = board.board.usingDensity || automatic.visible.isNotEmpty() || automatic.virtual.isNotEmpty() || board.board.codaBoundaries.isNotEmpty()
-        val commonContacts = contacts.filter { it.role == null || it.role == TouchRole.ONSET }
-        val recovered = if (!hasAutomatic && savedBoundary == null && !prefs.contains("touchGrid.$scope")) ContactBoundary.recommend(commonContacts, board.board::supports) else null
-        val gridKey = "touchGrid.$scope"
-        val savedGrid = pe.aioo.openmoa.stats.GridShift.decode(prefs.getString(gridKey, null))
-        val geometry = board.board.gridGeometry()
-        val fitting = !hasAutomatic && savedGrid == null && savedBoundary == null && recovered == null
-        val gridAssessment = if (fitting) geometry.assess(commonContacts) else null
-        val grid = gridAssessment?.shift
-        val local = if (fitting && grid == null) geometry.localFit(commonContacts, board.board::supports) else null
-        val boundary = recovered?.rule ?: local?.rule
-        val active = hand == prefs.calibrationHand()
-        val proposedLength = length?.takeIf { it != currentLength }
-        val known = contacts.count { it.intended != null }
-        val missed = contacts.count { it.intended != null && it.intended != it.key }
-        val keyAngles = consonants.filter { prefs.contains("calibrated.$scope.$it") }
-        val keyLengths = consonants.filter { prefs.contains("distance.$scope.$it") }
-        val hasTouch = savedBoundary != null || savedGrid != null || hasAutomatic || board.board.usingDeleteEdge
+        if (recommendationCount == 0) label("추천할 변경이 없어요. 측정 문장을 더 입력하면 다시 확인할 수 있어요.", 15f)
         val rule = savedBoundary ?: boundary
         val shift = savedGrid ?: grid
-        label("실제 입력에 쓰는 손 · ${prefs.calibrationHand().label}", 19f)
+        label("지금 입력에 쓰는 값 · ${prefs.calibrationHand().label}", 19f)
         if (!active) label("아래는 ${hand.label} 측정값입니다. 이 손으로 전환하면 해당 보정을 사용합니다.", 14f)
         fun status(stored: Boolean, proposed: Boolean, available: Boolean = true): String {
             val state = when {
                 stored && !available -> "저장됨 · 현재 배치에서 미적용"
                 stored && !active -> "저장됨 · 이 손은 미사용"
                 stored -> "적용 중"
-                proposed -> "추천 대기 · 미적용"
-                active -> "측정 보정 없음"
+                proposed -> "적용 전"
+                active -> "기본값"
                 else -> "미적용"
             }
             return if (proposed && stored) "$state · 새 추천 있음" else state
@@ -1625,22 +1588,19 @@ class PracticeActivity : KeyboardSettingsScreen() {
             hasAutomatic -> "자동 경계"
             else -> ""
         }
-        label(listOfNotNull("타점 보정   $touchState", touch.takeIf { it.isNotEmpty() },
+        label(listOfNotNull("키 경계   $touchState", touch.takeIf { it.isNotEmpty() },
             "지우기 경계".takeIf { board.board.usingDeleteEdge }).joinToString(" · "), 18f)
         val angleOverride = prefs.contains(manualAngleKey(keyboardProfile,hand))
         val lengthOverride = prefs.contains(manualLengthKey(keyboardProfile,hand))
         val manualAngles = active && prefs.anglePreset() == AnglePreset.CUSTOM && !prefs.contains(angleKey)
         val angleStatus = if (angleOverride) (if (active) "수동 적용 중" else "수동 설정 저장됨") else if (manualAngles && keyAngles.isEmpty())
             "직접 설정 적용 중" + if (angle != null) " · 문장 추천 있음" else ""
-            else status(prefs.contains(angleKey) || keyAngles.isNotEmpty(), angle != null).replace("추천", "후보")
-        label("긋기 각도 보정   $angleStatus", 18f)
+            else status(prefs.contains(angleKey) || keyAngles.isNotEmpty(), angle != null)
+        label("긋기 각도   $angleStatus", 18f)
         if (angleFit?.checked == 0) label("측정 각도 계산됨 · 검증 전", 14f)
         else if (angleFit != null) label("검증 ${angleFit.checked}구간 · 현재 ${angleFit.before}개 → 후보 ${angleFit.after}개 일치" +
             if (angleFit.recommend && angleFit.before == angleFit.after) " · 경계 여유 +${angleFit.marginGain.roundToInt()}°" else "", 14f)
-        val paired = data.drop(trainingCount).filter { it.shadowVowel != null && it.sameKey && it.expectedTap == false }
         if (paired.isNotEmpty()) {
-            val recoveredVowels = paired.count { !it.matches && it.shadowVowel == it.intendedVowel }
-            val lostVowels = paired.count { it.matches && it.shadowVowel != it.intendedVowel }
             val effect = when {
                 recoveredVowels > lostVowels -> "후보에서 오타 감소"
                 recoveredVowels < lostVowels -> "현재 각도에서 오타가 더 적음"
@@ -1648,11 +1608,12 @@ class PracticeActivity : KeyboardSettingsScreen() {
             }
             label("후속 문장 모음 ${paired.size}회 · $effect\n회복 ${recoveredVowels}회 · 새 오타 ${lostVowels}회", 14f)
         } else if (angle != null) label("후보 비교 중 · 다음 측정 문장부터 최종 모음을 비교합니다.", 14f)
-        if (angle != null) applyAngleAction("*", angle)
+        if (angle != null && recommendAngle) applyAngleAction("*", angle)
+        if (angle != null && !recommendAngle) label("새로 생기는 오타가 더 많아 적용을 권하지 않아요.", 15f)
         undoAngleAction("*")
         if (reportDetails && angle != null && data.size > trainingCount) action("최신 측정으로 후보 다시 만들기") {
             trial.setAngleTrial(null, null, -1, emptySet())
-            pe.aioo.openmoa.stats.InputStatistics(this).resetAngleComparison(scope)
+            pe.aioo.openmoa.stats.InputStatistics(this@PracticeActivity).resetAngleComparison(scope)
             render()
         }
         if (prefs.contains(angleKey)) action("공통 각도 보정 해제") {
@@ -1661,7 +1622,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
         }
         label("공통 긋기 길이 · ${currentLength} dp · " + (if (lengthOverride) "수동" else if (prefs.contains(lengthKey)) "측정값" else "기본 설정") +
             (proposedLength?.let { " → 추천 ${it} dp" } ?: " 유지"), 15f)
-        action(if (reportDetails) "타점 지도와 보정 상세 접기" else "타점 지도와 보정 상세 보기") {
+        action(if (reportDetails) "타점 지도 닫기" else "타점 지도 보기") {
             reportDetails = !reportDetails
             render()
         }
@@ -1678,13 +1639,13 @@ class PracticeActivity : KeyboardSettingsScreen() {
         if (reportDetails) {
             val collecting = prefs.getBoolean("statistics", false)
             label("평소 입력 통계 · " + if (collecting) "켜짐" else "꺼짐", 17f)
-            val counts = pe.aioo.openmoa.stats.InputStatistics(this).codaCounts(board.board.touchMapScope)
+            val counts = pe.aioo.openmoa.stats.InputStatistics(this@PracticeActivity).codaCounts(board.board.touchMapScope)
             if (counts.isNotEmpty()) {
                 label("평소 홑받침 · 조합 ${counts["formed"].orEmpty().values.sum()}회 · 확정 ${counts["resolved"].orEmpty().values.sum()}회", 15f)
                 val changes = counts["retyped"].orEmpty().entries.sortedByDescending { it.value }.take(5)
                 if (changes.isNotEmpty()) label("삭제 후 재입력 · " + changes.joinToString(" · ") { "${it.key} ${it.value}회" }, 14f)
             }
-            val (compared, changed) = pe.aioo.openmoa.stats.InputStatistics(this).angleComparison(scope)
+            val (compared, changed) = pe.aioo.openmoa.stats.InputStatistics(this@PracticeActivity).angleComparison(scope)
             if (angle != null && (compared > 0 || collecting)) label("평소 긋기 · 이 후보로 ${compared}회 비교 · 후보 모음이 다른 입력 ${changed}회", 14f)
             label("일반 앱에서도 적용한 키 경계로 판정합니다. 통계를 켜면 자음 경계 터치와 삭제 후 재입력 횟수를 집계합니다. 측정 문장과 평소 입력에서 각각 후보 지도를 볼 수 있습니다.", 14f)
         }
@@ -1704,7 +1665,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
                     append("\n받침 $key · 비교 ${count.checked}회 · 기존 오타 ${count.originalErrors}회 · 회복 ${count.gained}회 · 새 오타 ${count.lost}회")
                 }
             }
-            AlertDialog.Builder(this).setTitle("확률 타점 판정 비교").setMessage(message)
+            AlertDialog.Builder(this@PracticeActivity).setTitle("확률 타점 판정 비교").setMessage(message)
                 .setPositiveButton("닫기", null).show()
         }
         if (!angleOverride && keyAngles.isNotEmpty()) label("개별 각도 설정 우선 · ${keyAngles.joinToString(" ")}", 14f)
@@ -1719,7 +1680,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
                 grid?.let { edit.putString(gridKey, "${it.x},${it.y}") }
                 boundary?.let { edit.putString(touchKey, it.encode()) }
                 edit.apply()
-                Toast.makeText(this, "${hand.label} · ${names.joinToString("·")} 보정을 적용했습니다.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@PracticeActivity, "${hand.label} · ${names.joinToString("·")} 보정을 적용했습니다.", Toast.LENGTH_SHORT).show()
                 render()
             }
         }
@@ -1730,8 +1691,9 @@ class PracticeActivity : KeyboardSettingsScreen() {
             listOf("adaptiveRules", "codaRules").any {
                 !prefs.getStringSet("$it.${board.board.adaptiveScope}", emptySet()).isNullOrEmpty()
             }
-        if (reportDetails && (sentenceKeys.any(prefs::contains) || sentenceRules)) {
-            action("이 손의 공통 문장 보정 해제") {
+        if (sentenceKeys.any(prefs::contains) || sentenceRules) {
+            label("공통 문장 보정을 해제해도 측정 기록은 남아요.", 14f)
+            action("적용한 공통 보정 해제…") {
                 confirmReset("이 손의 문장 측정으로 적용한 공통 각도·길이·격자·타점 지도와 경계를 해제합니다. 지우기 보정은 검증한 지도에서 사용할 수 있습니다.", "보정 해제") {
                     val edit = prefs.edit()
                     sentenceKeys.forEach(edit::remove)
@@ -1749,7 +1711,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
             val retained = contacts.count { it.retained }
             if (retained > 0) label("문장을 넘길 때 남아 있던 입력과 연결된 타점 ${retained}회 · 보정 후에도 원래 키 안에 들어오는지 확인합니다.", 14f)
             label("긋기 길이 · 탭과 모음 획", 18f)
-            page.addView(ReachPlot(this, analysis.taps, analysis.swipes, currentLength, proposedLength), -1, dp(68))
+            page.addView(ReachPlot(this@PracticeActivity, analysis.taps, analysis.swipes, currentLength, proposedLength), -1, dp(68))
         }
 
     }
@@ -1781,10 +1743,10 @@ class PracticeActivity : KeyboardSettingsScreen() {
     private fun sentenceReport() {
         val data = measurements.read()
         val contacts = measurements.contacts()
-        label(if (intent.getBooleanExtra("showResult", false)) "입력 보정 상태" else "문장 입력 측정 결과", 25f)
+        label(if (intent.getBooleanExtra("showResult", false)) "보정" else "문장 입력 측정 결과", 25f)
         val display = if (keyboardProfile == "wide") "펼친 화면" else "커버 · 일반 화면"
         label("$display · ${hand.label} · 입력 동작 ${data.size}회", 17f)
-        if (reportDetails) action("이 손의 측정 데이터 저장 · JSON") {
+        if (reportDetails) action("측정 데이터 내보내기(JSON)") {
             exportProfile = keyboardProfile
             exportHand = hand
             startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)

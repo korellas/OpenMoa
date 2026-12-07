@@ -22,7 +22,7 @@ class SettingsNavigationTest {
         generateSequence<View>(text) { it.parent as? View }.first { it.isClickable }.performClick()
     }
 
-    @Test fun homeShowsRecordedTouchesOnTheAppliedMap() {
+    @Test fun detailShowsRecordedTouchesOnTheAppliedMap() {
         fun SettingsActivity.map() = findViewById<android.view.ViewGroup>(android.R.id.content)
             .descendants.filterIsInstance<ContactBoard>().single()
         ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
@@ -32,6 +32,10 @@ class SettingsNavigationTest {
             var priorModel: String? = null
             try {
                 scenario.onActivity { activity ->
+                    val root = activity.findViewById<android.view.ViewGroup>(android.R.id.content)
+                    assertFalse(root.descendants.any { it is ContactBoard })
+                    activity.choose("보정과 통계")
+                    activity.choose("타점 지도 보기")
                     val board = activity.map().board
                     val bins = activity.getSharedPreferences("gesture_counts", 0)
                     counter = "touch.${board.touchMapScope}.ㄷ.0"
@@ -73,6 +77,8 @@ class SettingsNavigationTest {
     @Test fun measuredFrequencyUsesTheHitEvenWhenThePromptAskedForAnotherKey() {
         ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
+                activity.choose("보정과 통계")
+                activity.choose("타점 지도 보기")
                 val home = activity.findViewById<android.view.ViewGroup>(android.R.id.content)
                     .descendants.filterIsInstance<ContactBoard>().single()
                 val misses = List(4) { KeyContact("ㄷ", .5f, .5f, "ㅈ", null, null) }
@@ -91,7 +97,7 @@ class SettingsNavigationTest {
             var previousHold: String? = null
             try {
                 scenario.onActivity { activity ->
-                    if (activity.resources.configuration.screenWidthDp >= 600) activity.choose("자판 편집")
+                    activity.choose("입력과 자판")
                     activity.choose("영문 자판")
                     val key = activity.findViewById<EditableKey>(R.id.vKey)
                     width = key.geometryPrefix + KeyDimension.WIDTH.name

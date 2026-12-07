@@ -182,6 +182,11 @@ class ClipboardHistory(context: Context) {
         }
     }
 
+    fun remove(time: Long) {
+        val old = entries()
+        save(old.filter { it.getLong("time") != time }, old)
+    }
+
     fun clear() {
         val old = entries()
         store.edit().putLong("cleared",store.getLong("cleared",0)+1).apply()

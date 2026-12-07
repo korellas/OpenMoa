@@ -2,7 +2,6 @@ package pe.aioo.openmoa.view
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -41,19 +40,35 @@ class InsertPanel(
 
     init {
         setBackgroundColor(MaterialColors.getColor(context, R.attr.keyboardBackground, 0))
-        addView(content, LayoutParams(-1, -1))
+        val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        addView(body, LayoutParams(-1, -1))
+        val header = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), 0, dp(4), 0)
+        }
+        body.addView(header, -1, -2)
+        if (images) header.addView(photoControls())
+        else header.addView(TextView(context).apply {
+            text = "클립보드"
+            textSize = 18f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(labelColor)
+            isAccessibilityHeading = true
+        })
+        header.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
         closeButton.apply {
-            text = "×"
-            textSize = 24f
+            text = "×  닫기"
+            textSize = 15f
             gravity = Gravity.CENTER
             contentDescription = "닫기"
-            setTextColor(Color.WHITE)
-            setShadowLayer(dp(2).toFloat(), 0f, 1f, Color.BLACK)
-            background = android.graphics.drawable.InsetDrawable(surface(0x80000000.toInt()), dp(6))
+            minHeight = dp(48)
+            setPadding(dp(8), 0, dp(8), 0)
+            setTextColor(labelColor)
             isFocusable = true
             setOnClickListener { close() }
         }
-        addView(closeButton, LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.END))
+        header.addView(closeButton)
+        body.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
     }
 
     private fun photoControls() = LinearLayout(context).apply {
@@ -146,8 +161,7 @@ class InsertPanel(
                 return v
             }
         }
-        content.addView(grid, LayoutParams(-1, -1).apply { if (images) topMargin = dp(48) })
-        if (images) content.addView(photoControls(), LayoutParams(-2, dp(48), Gravity.TOP or Gravity.START))
+        content.addView(grid, LayoutParams(-1, -1))
     }
 
     private fun thumbnail(view: ImageView, uri: Uri) {
@@ -179,10 +193,10 @@ class InsertPanel(
         val clips = listOfNotNull(current) + saved.filter {
             current == null || (it.time != current.time && (current.text == null || it.text != current.text))
         }
-        if (clips.isEmpty()) return message("복사한 항목이 없습니다")
+        if (clips.isEmpty()) return message("복사한 내용이 여기 보여요. 기록하기는 설정에서 켤 수 있어요.")
         tiles(clips.mapIndexed { i, clip ->
             val label = clip.text ?: "복사한 사진 ${i + 1}"
-            Tile(if (clip.pinned) "📌 $label" else label, clip.image, pinned = clip.pinned, tap = { view ->
+            Tile(if (clip.pinned) "고정 · $label" else label, clip.image, pinned = clip.pinned, tap = { view ->
                 if (clip.image != null && clip.mime != null) deliver(view, clip.image, clip.mime, live?.image?.takeIf { clip === current })
                 else clip.text?.let(insert)
             }, hold = if (clip !in saved) null else { view ->
@@ -193,6 +207,10 @@ class InsertPanel(
                             refreshClips()
                         }
                     }
+                }, "저장 기록에서 삭제" to {
+                    history.remove(clip.time)
+                    refreshClips()
+                    toast("저장 기록에서 지웠어요.")
                 }))
             })
         })

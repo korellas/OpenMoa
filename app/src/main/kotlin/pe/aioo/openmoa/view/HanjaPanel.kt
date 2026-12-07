@@ -41,7 +41,7 @@ internal class HanjaPanel(context: Context, close: () -> Unit) : LinearLayout(co
     fun message(text: String) { heading.text = text }
 
     fun show(match: HanjaDictionary.Match, choose: (String) -> Unit) {
-        heading.text = "‘${match.reading}’ 한자 변환"
+        heading.text = "‘${match.reading}’ 한자로 바꾸기"
         list.adapter = object : BaseAdapter() {
             override fun getCount() = match.candidates.size
             override fun getItem(position: Int) = match.candidates[position]
@@ -52,7 +52,7 @@ internal class HanjaPanel(context: Context, close: () -> Unit) : LinearLayout(co
                     setPadding(dp(14), dp(6), dp(14), dp(6))
                     minimumHeight = dp(48)
                     gravity = Gravity.CENTER_VERTICAL
-                    addView(TextView(context).apply { textSize = 23f; setTextColor(ink) })
+                    addView(TextView(context).apply { textSize = 28f; setTextColor(ink) })
                     addView(TextView(context).apply { textSize = 14f; setTextColor(muted) })
                 }
                 val candidate = getItem(position)

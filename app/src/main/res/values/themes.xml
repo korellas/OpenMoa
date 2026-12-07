@@ -3,9 +3,11 @@
 
     <style name="Theme.OpenMoa.Base" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="keyBackgroundPressed">?attr/colorSurfaceContainer</item>
-        <item name="functionKeyBackground">?attr/colorSurfaceContainerHigh</item>
-        <item name="enterSurface">?attr/keyForegroundLocked</item>
-        <item name="enterInk">?attr/keyboardBackground</item>
+        <item name="functionKeyBackground">?attr/colorSurfaceContainerHighest</item>
+        <item name="vowelSurface">?attr/colorSurfaceVariant</item>
+        <item name="functionInk">?attr/colorOnSurfaceVariant</item>
+        <item name="enterSurface">?attr/colorPrimary</item>
+        <item name="enterInk">?attr/colorOnPrimary</item>
         <item name="keyForeground">?attr/colorOnSurface</item>
         <item name="keyForegroundMuted">?attr/colorOnSurfaceVariant</item>
         <item name="keyForegroundLocked">@color/key_foreground_locked</item>
@@ -18,6 +20,8 @@
 
     <style name="Theme.OpenMoa.Graphite" parent="Theme.OpenMoa">
         <item name="functionKeyBackground">#1F2022</item>
+        <item name="vowelSurface">#3A3B40</item>
+        <item name="functionInk">#C9CBD0</item>
         <item name="keyBackground">#2C2D30</item>
         <item name="keyBackgroundPressed">#4A4B50</item>
         <item name="keyForeground">#F2F1EE</item>
@@ -30,6 +34,8 @@
 
     <style name="Theme.OpenMoa.Paper" parent="Theme.OpenMoa">
         <item name="keyboardBackground">#E4E2DC</item>
+        <item name="vowelSurface">#F1EFEA</item>
+        <item name="functionInk">#3F4247</item>
         <item name="keyBackground">#FFFFFF</item>
         <item name="functionKeyBackground">#CDCAC2</item>
         <item name="keyBackgroundPressed">#BDB9B0</item>
@@ -42,6 +48,8 @@
 
     <style name="Theme.OpenMoa.Custom" parent="Theme.OpenMoa">
         <item name="keyboardBackground">@color/custom_keyboard_background</item>
+        <item name="vowelSurface">@color/custom_function_background</item>
+        <item name="functionInk">@color/custom_key_text</item>
         <item name="keyBackground">@color/custom_key_background</item>
         <item name="functionKeyBackground">@color/custom_function_background</item>
         <item name="keyBackgroundPressed">@color/custom_pressed_background</item>

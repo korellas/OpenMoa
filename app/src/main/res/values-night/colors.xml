@@ -16,6 +16,10 @@
     <color name="settings_accent">#F29A62</color>
     <color name="settings_accent_soft">#3B2417</color>
     <color name="settings_error">#FF8A80</color>
+    <color name="settings_ok">#8FD3A8</color>
+    <color name="settings_ok_surface">#1F3326</color>
+    <color name="settings_chip">#2A2B2F</color>
+    <color name="settings_switch_off">#75777D</color>
     <array name="direction_colors">
         <item>#A4C3FF</item>
         <item>#E7B682</item>

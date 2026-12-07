@@ -31,7 +31,8 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
     private val prefs = context.keyboardPreferences
     private val density = resources.displayMetrics.density
     private val defaultFont = (textSize / density).roundToInt()
-    private val hintTextPx = 10f * density
+    private val vowelKey get() = id == R.id.iKey || id == R.id.euKey || id == R.id.araeaKey
+    private val hintTextPx = 11f * density
     private val hintPaint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = hintTextPx
         textAlign = Paint.Align.RIGHT
@@ -86,6 +87,7 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
         val isLetter = text.singleOrNull()?.let { it in "ㅃㅉㄸㄲㅆ" } == true
         val normal = if (id == R.id.enterKey) MaterialColors.getColor(context, R.attr.enterSurface,
             if (function) MaterialColors.getColor(context, R.attr.functionKeyBackground, base) else base)
+        else if (vowelKey) MaterialColors.getColor(context, R.attr.vowelSurface, base)
         else if (function && !isLetter) MaterialColors.getColor(context, R.attr.functionKeyBackground, base) else base
         fun face(color: Int) = InsetDrawable(GradientDrawable().apply {
             setColor(color)
@@ -98,7 +100,8 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
         }
         includeFontPadding = false
         setPadding(0, 0, 0, 0)
-        typeface = context.keyTypeface
+        typeface = if (vowelKey) android.graphics.Typeface.create(context.keyTypeface, 700, false) else context.keyTypeface
+        if (function && !isLetter && !vowelKey) setTextColor(MaterialColors.getColor(context, R.attr.functionInk, currentTextColor))
         paint.isFakeBoldText = false
         gravity = Gravity.CENTER
         maxLines = 1
@@ -115,7 +118,7 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
         if (field != KeyDimension.FONT) field.initial else when {
             id == R.id.spaceKey || id == R.id.splitSpaceKey -> 12
             text.toString() in listOf("ㅃ","ㅉ","ㄸ","ㄲ","ㅆ") || text.singleOrNull()?.isDigit() == true -> 18
-            id == R.id.araeaKey -> 30
+            vowelKey -> 24
             board.tag == "ko" && (text.singleOrNull()?.let { it in 'ㄱ'..'ㅎ' } == true || id == R.id.iKey || id == R.id.euKey) -> 22
             defaultFont < 16 || (id == R.id.enterKey && text.toString() != defaultLabel && assignmentLabel("tap") == null) -> 15
             else -> defaultFont
@@ -147,13 +150,13 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
         val (caption, icon) = when (action) {
             EditorInfo.IME_ACTION_SEARCH -> "검색" to R.drawable.ic_action_search
             EditorInfo.IME_ACTION_GO -> "이동" to R.drawable.ic_action_go
-            EditorInfo.IME_ACTION_NEXT -> "다음" to null
-            EditorInfo.IME_ACTION_SEND -> "전송" to null
-            EditorInfo.IME_ACTION_DONE -> "완료" to null
+            EditorInfo.IME_ACTION_NEXT -> "다음" to R.drawable.ic_action_next
+            EditorInfo.IME_ACTION_SEND -> "전송" to R.drawable.ic_action_send
+            EditorInfo.IME_ACTION_DONE -> "완료" to R.drawable.ic_action_done
             else -> defaultLabel to R.drawable.ic_enter
         }
         text = caption
-        symbol = icon?.let { context.getDrawable(it)?.mutate() }
+        symbol = context.getDrawable(icon)?.mutate()
         refresh()
     }
 
@@ -161,16 +164,12 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
         setTextSize(TypedValue.COMPLEX_UNIT_DIP, dimension(KeyDimension.FONT).toFloat())
         if (id == R.id.enterKey) setTextColor(MaterialColors.getColor(context, R.attr.enterInk,
             MaterialColors.getColor(context, R.attr.keyForegroundLocked, currentTextColor)))
-        else if (board.tag == "ko" && id in listOf(R.id.iKey, R.id.euKey, R.id.araeaKey))
-            setTextColor(MaterialColors.getColor(context, R.attr.keyForegroundLocked, currentTextColor))
+        else if (vowelKey) setTextColor(MaterialColors.getColor(context, R.attr.keyForeground, currentTextColor))
         showNumberHints = prefs.getBoolean("numberHints", true)
         tapLabel = assignmentLabel("tap")
         holdLabel = assignmentLabel("hold")
-        val holdFunction = functionFor("hold")
-        holdCaption = if (holdFunction == SpecialKey.CLIPBOARD.name) null
-            else if (holdFunction == SpecialKey.HANJA.name) "漢"
-            else if (holdFunction == SpecialKey.IMGBB.name) "ImgBB"
-            else holdLabel?.lineSequence()?.firstOrNull()?.trim()
+        holdCaption = if (prefs.getBoolean("userPhraseHints", true))
+            prefs.getString("$keyId.hold.text", null)?.lineSequence()?.firstOrNull() else null
         contentDescription = tapLabel ?: when (id) {
             R.id.tildeKey -> "복사"
             R.id.caretKey -> "붙여넣기"
@@ -229,31 +228,16 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
             canvas.drawText(glyph, width / 2f - ink.exactCenterX(), baseline, paint)
             paint.textSize = requested
         }
-        val hold = holdLabel
-        if (hold != null) {
-            if (hold.singleOrNull()?.isDigit() == true) {
-                if (showNumberHints) canvas.drawText(hold, width - insetX - 6 * density, hintTop - hintPaint.ascent(), hintPaint)
-            } else if (board.tag == "en" && hold.length == 1 && !hold[0].isWhitespace()) {
-                hintPaint.textSize = minOf(13f * density, height * .35f)
-                hintPaint.getTextBounds(hold, 0, hold.length, ink)
-                val top = insetY + density
-                val room = (mainTop - top - density).coerceAtLeast(0f)
-                if (ink.height() > room) {
-                    hintPaint.textSize *= room / ink.height()
-                    hintPaint.getTextBounds(hold, 0, hold.length, ink)
-                }
-                canvas.drawText(hold, width - insetX - 3 * density, top - ink.top, hintPaint)
-            } else if (!holdCaption.isNullOrEmpty()) {
-                val top = insetY + density
-                val room = (mainTop - density - top).coerceAtLeast(0f)
-                hintPaint.textSize = minOf(hintSize, hintSize * room / (hintPaint.descent() - hintPaint.ascent()))
-                val right = width - insetX - 3 * density
-                val caption = TextUtils.ellipsize(holdCaption, hintPaint, (right - insetX - 3 * density).coerceAtLeast(0f),
-                    TextUtils.TruncateAt.END)
-                canvas.drawText(caption, 0, caption.length, right, top - hintPaint.ascent(), hintPaint)
-            } else {
-                canvas.drawCircle(insetX + 6 * density, hintTop + 2 * density, 2 * density, hintPaint)
-            }
+        val caption = holdCaption
+        if (!caption.isNullOrBlank()) {
+            val room = (mainTop - hintTop - density).coerceAtLeast(0f)
+            hintPaint.textSize = minOf(hintSize, room)
+            val maxWidth = width * .8f
+            val shortened = if (hintPaint.measureText(caption) <= maxWidth) caption else caption.take(4) + "…"
+            val shown = TextUtils.ellipsize(shortened, hintPaint, maxWidth, TextUtils.TruncateAt.END)
+            canvas.drawText(shown, 0, shown.length, width - insetX - 6 * density, hintTop - hintPaint.ascent(), hintPaint)
+        } else if (showNumberHints && holdLabel?.singleOrNull()?.isDigit() == true) {
+            canvas.drawText(holdLabel!!, width - insetX - 6 * density, hintTop - hintPaint.ascent(), hintPaint)
         }
     }
 

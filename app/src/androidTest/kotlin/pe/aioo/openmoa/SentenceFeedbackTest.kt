@@ -55,7 +55,7 @@ class SentenceFeedbackTest {
         try {
             inst.runOnMainSync {
                 val views = activity.findViewById<ViewGroup>(android.R.id.content)
-                views.descendants.filterIsInstance<Button>().single { it.text == "타점 지도와 보정 상세 보기" }.performClick()
+                views.descendants.filterIsInstance<Button>().single { it.text == "타점 지도 보기" }.performClick()
                 val board = views.descendants.filterIsInstance<ContactBoard>().single().board
                 ruleKey = "adaptiveRules.${board.adaptiveScope}"
                 challengeKey = "challenge.${board.adaptiveScope}"
@@ -71,7 +71,7 @@ class SentenceFeedbackTest {
             inst.runOnMainSync {
                 val root = result.findViewById<ViewGroup>(android.R.id.content)
                 assertFalse(root.descendants.filterIsInstance<Button>().any { it.text.contains("경계 확인 문장") })
-                root.descendants.filterIsInstance<Button>().single { it.text == "타점 지도와 보정 상세 보기" }.performClick()
+                root.descendants.filterIsInstance<Button>().single { it.text == "타점 지도 보기" }.performClick()
                 val board = root.descendants.filterIsInstance<ContactBoard>().single().board
                 val button = root.descendants.filterIsInstance<Button>().single { it.text == "ㄷ · ㅈ 경계 확인 문장 (선택)" }
                 assertTrue(board.layers.virtual.isEmpty())
@@ -171,11 +171,11 @@ class SentenceFeedbackTest {
                 fun bounds(b: KeyLayout): Rect = Rect().also { b.findViewById<View>(R.id.jieutKey).getHitRect(it) }
                 assertTrue(views.descendants.filterIsInstance<ContactBoard>().none())
                 assertTrue(views.descendants.filterIsInstance<Button>().none { it.text == "확률 타점 판정 비교" })
-                views.descendants.filterIsInstance<Button>().single { it.text == "타점 지도와 보정 상세 보기" }.performClick()
+                views.descendants.filterIsInstance<Button>().single { it.text == "타점 지도 보기" }.performClick()
                 val before = bounds(board())
                 fun status(title: String) = views.descendants.filterIsInstance<TextView>().first { it.text.startsWith("$title   ") }.text.toString()
-                assertTrue(status("타점 보정").contains("추천 대기"))
-                assertTrue(status("긋기 각도 보정").contains("후보 대기"))
+                assertTrue(status("키 경계").contains("적용 전"))
+                assertTrue(status("긋기 각도").contains("적용 전"))
                 fun anglePlot() = views.descendants.filterIsInstance<pe.aioo.openmoa.view.CalibrationPlot>().single()
                 assertNotNull(anglePlot().proposed)
                 val heat = views.descendants.filterIsInstance<Switch>().single { it.text == "터치 밀도 히트맵" }
@@ -184,8 +184,8 @@ class SentenceFeedbackTest {
                 records.add(SentenceStroke('가', "ㄱ", "ㅡ", listOf(24.0), 17f,
                     expectedTap = false, shadowVowel = "ㅏ"))
                 heat.performClick()
-                views.descendants.filterIsInstance<Button>().single { it.text == "타점 지도와 보정 상세 접기" }.performClick()
-                views.descendants.filterIsInstance<Button>().single { it.text == "타점 지도와 보정 상세 보기" }.performClick()
+                views.descendants.filterIsInstance<Button>().single { it.text == "타점 지도 닫기" }.performClick()
+                views.descendants.filterIsInstance<Button>().single { it.text == "타점 지도 보기" }.performClick()
                 assertEquals(trainingCount, records.trainingCount)
                 assertEquals(evaluated, records.shadowEnds)
                 assertTrue(views.descendants.filterIsInstance<TextView>().any {
@@ -203,10 +203,10 @@ class SentenceFeedbackTest {
                 apply.performClick()
                 assertEquals(10,prefs.keyDistance(display,"ㄱ"))
                 assertEquals(pe.aioo.openmoa.hangul.SwipeDirection.RIGHT, prefs.keyAngles(display,"ㄱ").classify(24.0).first)
-                assertTrue(status("타점 보정").contains("적용 중"))
+                assertTrue(status("키 경계").contains("적용 중"))
                 assertTrue(status("키별 입력 경계").contains("ㄷ→ㅈ"))
                 assertTrue(status("키별 입력 경계").contains("저장한 보정"))
-                assertTrue(status("긋기 각도 보정").contains("적용 중"))
+                assertTrue(status("긋기 각도").contains("적용 중"))
                 assertNull(anglePlot().proposed)
                 assertTrue(board().boundaryAdjusted)
                 assertEquals(before, bounds(board()))

@@ -54,7 +54,14 @@ internal class KeyPreview {
             isTouchable = false
             animationStyle = 0
             inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
-            showAsDropDown(key, (key.width - width) / 2, -key.height - height - (8 * density).roundToInt())
+            val frame = android.graphics.Rect()
+            key.getWindowVisibleDisplayFrame(frame)
+            val location = IntArray(2)
+            key.getLocationOnScreen(location)
+            val margin = (6 * density).roundToInt()
+            val left = (location[0] + (key.width - width) / 2).coerceIn(frame.left + margin,
+                maxOf(frame.left + margin, frame.right - width - margin))
+            showAsDropDown(key, left - location[0], -key.height - height - (8 * density).roundToInt())
         }
         anchor = key
     }

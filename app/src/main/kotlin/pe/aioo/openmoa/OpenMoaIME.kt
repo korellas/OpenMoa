@@ -141,9 +141,12 @@ class OpenMoaIME : InputMethodService() {
                     minHeight = toDp(48)
                     textSize = 18f
                     setTypeface(typeface, android.graphics.Typeface.BOLD)
-                    setTextColor(MaterialColors.getColor(this, R.attr.enterInk))
-                    backgroundTintList = android.content.res.ColorStateList.valueOf(
-                        MaterialColors.getColor(this, R.attr.enterSurface))
+                    setTextColor(MaterialColors.getColor(this, R.attr.keyForeground))
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = toDp(12).toFloat()
+                        setColor(MaterialColors.getColor(group, R.attr.keyBackground))
+                        setStroke(toDp(1), MaterialColors.getColor(group, R.attr.keyForegroundLocked))
+                    }
                     setPadding(toDp(16), 0, toDp(16), 0)
                     setOnClickListener {
                         if (!otpViewActive || !isInputViewShown || code !in otpCodes || code in insertedOtpCodes)
