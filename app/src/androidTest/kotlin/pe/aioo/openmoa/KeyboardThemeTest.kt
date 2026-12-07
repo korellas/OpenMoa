@@ -1,5 +1,7 @@
 package pe.aioo.openmoa
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.widget.TextView
 import android.view.LayoutInflater
@@ -26,6 +28,47 @@ class KeyboardThemeTest {
             assertEquals(Color.CYAN, thumb.board.findViewById<TextView>(R.id.enterKey).currentTextColor)
             assertEquals(Color.CYAN, board.findViewById<TextView>(R.id.enterKey).currentTextColor)
             assertNotEquals(Color.YELLOW, MaterialColors.getColor(graphite, R.attr.keyForeground, 0))
+        }
+    }
+
+    @Test fun englishIUsesTheSameFaceAndTypeAsItsNeighbors() {
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        instrument.runOnMainSync {
+            val ctx = keyboardContext(instrument.targetContext, false)
+            val board = LayoutInflater.from(ctx).inflate(R.layout.querty_view, null)
+            val i = board.findViewById<TextView>(R.id.iKey)
+            val u = board.findViewById<TextView>(R.id.uKey)
+            assertEquals(u.typeface.weight, i.typeface.weight)
+            assertEquals(u.textSize, i.textSize, 0f)
+            fun face(key: TextView): Int {
+                val image = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
+                key.background.setBounds(0, 0, 100, 100)
+                key.background.draw(Canvas(image))
+                return image.getPixel(50, 50)
+            }
+            assertEquals(face(u), face(i))
+        }
+    }
+
+    @Test fun englishHoldSymbolsAreVisibleBeforeTouchingTheKey() {
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        instrument.runOnMainSync {
+            val ctx = keyboardContext(instrument.targetContext, false)
+            val board = LayoutInflater.from(ctx).inflate(R.layout.querty_view, null)
+            val density = ctx.resources.displayMetrics.density
+            for (id in listOf(R.id.oneKey, R.id.wKey, R.id.iKey, R.id.mKey)) {
+                val key = board.findViewById<TextView>(id)
+                val w = (40 * density).toInt()
+                val h = (54 * density).toInt()
+                key.layout(0, 0, w, h)
+                key.background = null
+                val image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                key.draw(Canvas(image))
+                val hasInk = (w / 2 until w).any { x ->
+                    (0 until h / 3).any { y -> Color.alpha(image.getPixel(x, y)) > 64 }
+                }
+                assertTrue("Missing hold hint on ${key.text}", hasInk)
+            }
         }
     }
 

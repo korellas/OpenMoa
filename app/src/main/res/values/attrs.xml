@@ -19,6 +19,7 @@
     <attr name="functionKeyBackground" format="color" />
     <declare-styleable name="EditableKey">
         <attr name="functionKey" />
+        <attr name="vowelKey" format="boolean" />
         <attr name="holdText" />
         <attr name="holdAlternates" />
     </declare-styleable>
