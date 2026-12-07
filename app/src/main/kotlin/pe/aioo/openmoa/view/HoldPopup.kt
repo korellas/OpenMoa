@@ -1,15 +1,11 @@
 package pe.aioo.openmoa.view
 
-import android.graphics.Rect
-import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
-import android.view.View
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
-import com.google.android.material.color.MaterialColors
-import pe.aioo.openmoa.R
+import pe.aioo.openmoa.config.keyTypeface
 import kotlin.math.roundToInt
 
 /** The key owns the initial pointer stream. A pinned palette accepts a new tap directly. */
@@ -20,78 +16,73 @@ internal class HoldPopup(
     private val choose: (Int) -> Unit,
 ) {
     private val ctx = anchor.context
-    private fun dp(v: Int) = (v * anchor.resources.displayMetrics.density).roundToInt()
-    private val surface = MaterialColors.getColor(anchor, R.attr.keyBackground)
-    private val textColor = MaterialColors.getColor(anchor, R.attr.keyForeground)
-    private fun shape(color: Int) = GradientDrawable().apply {
-        cornerRadius = dp(9).toFloat()
-        setColor(color)
-    }
-
+    private val style = KeyPopupStyle(anchor)
     private val content = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
     private val cells = mutableListOf<TextView>()
     private val columns = if (palette) 6 else labels.size
-    private val first = if (palette) labels.lastIndex else 0
+    private val indices: List<Int>
     private val origin = IntArray(2)
     private val cellWidth: Int
-    private val cellHeight = dp(56)
+    private val cellHeight = style.rowHeight
     private val window: PopupWindow
     private var selected = -1
 
     init {
-        val frame = Rect()
-        anchor.getWindowVisibleDisplayFrame(frame)
-        val usableWidth = frame.width().coerceAtLeast(columns)
         val desired = if (labels.size == 1) {
-            maxOf(dp(44), (anchor.paint.measureText(labels.first()) + dp(24)).roundToInt())
-        } else dp(44)
-        cellWidth = minOf(desired, usableWidth / columns)
-        for (chunk in labels.chunked(columns)) {
+            maxOf(style.dp(44), (anchor.paint.measureText(labels.first()) + style.dp(24)).roundToInt())
+        } else style.dp(44)
+        cellWidth = minOf(desired, (style.availableWidth / columns).coerceAtLeast(1))
+        val width = columns * cellWidth
+        val center = style.previewCenter
+        val preferredLeft = center - cellWidth / 2
+        val stripLeft = style.fitLeft(preferredLeft, width)
+        val defaultColumn = if (palette) (labels.lastIndex % columns) else
+            ((preferredLeft - stripLeft).toFloat() / cellWidth).roundToInt().coerceIn(0, columns - 1)
+        val left = style.fitLeft(preferredLeft - defaultColumn * cellWidth, width)
+        // Grow away from the nearest edge, keeping the default choice above the previewed key.
+        val direction = if (defaultColumn > columns / 2) -1 else 1
+        indices = if (palette) labels.indices.toList() else labels.indices.map { column ->
+            Math.floorMod((column - defaultColumn) * direction, columns)
+        }
+        for (chunk in indices.chunked(columns)) {
             val row = LinearLayout(ctx)
             content.addView(row)
-            for (label in chunk) {
-                val index = cells.size
+            for (index in chunk) {
+                val label = labels[index]
                 val cell = TextView(ctx).apply {
                     text = label
                     gravity = Gravity.CENTER
-                    textSize = if (label.length > 4) 17f else 23f
+                    typeface = ctx.keyTypeface
+                    includeFontPadding = false
+                    textSize = if (labels.size == 1 && label.length > 4) 17f else 23f
                     isSingleLine = true
                     ellipsize = TextUtils.TruncateAt.END
-                    setPadding(dp(2), 0, dp(2), 0)
-                    setTextColor(textColor)
-                    setOnClickListener { commit(index) }
+                    setPadding(style.dp(2), 0, style.dp(2), 0)
+                    setTextColor(style.foreground)
+                    setOnClickListener { commitChoice(index) }
                 }
                 row.addView(cell, cellWidth, cellHeight)
                 cells.add(cell)
             }
         }
-        val width = columns * cellWidth
         val height = content.childCount * cellHeight
         window = PopupWindow(content, width, height, false).apply {
-            setBackgroundDrawable(shape(surface))
-            elevation = dp(6).toFloat()
-            inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
             isOutsideTouchable = true
             setIsClippedToScreen(true)
         }
-        anchor.getLocationOnScreen(origin)
-        val left = (origin[0] + anchor.width / 2 - (first % columns + .5f) * cellWidth)
-            .roundToInt().coerceIn(frame.left, frame.left + usableWidth - width)
-        window.showAsDropDown(anchor, left - origin[0], -anchor.height - height - dp(3), Gravity.LEFT)
-        highlight(if (palette) -1 else first)
+        style.show(window, left)
+        highlight(if (palette) -1 else defaultColumn)
     }
 
     private fun highlight(index: Int) {
         if (selected == index) return
         cells.getOrNull(selected)?.apply {
             background = null
-            setTextColor(textColor)
             isSelected = false
         }
         selected = index
         cells.getOrNull(index)?.apply {
-            background = shape(textColor)
-            setTextColor(surface)
+            background = style.selection()
             isSelected = true
         }
     }
@@ -101,7 +92,7 @@ internal class HoldPopup(
         val x = rawX - origin[0]
         val y = rawY - origin[1]
         // Sliding sideways over the key also tracks the row immediately above the finger.
-        val trackHeight = if (palette) window.height else window.height + anchor.height + dp(3)
+        val trackHeight = if (palette) window.height else window.height + anchor.height + style.gap
         val index = if (x >= 0 && x < window.width && y >= 0 && y < trackHeight) {
             minOf(y.toInt() / cellHeight, content.childCount - 1) * columns + x.toInt() / cellWidth
         } else -1
@@ -113,10 +104,10 @@ internal class HoldPopup(
         if (palette && overAnchor && selected < 0) {
             window.isFocusable = true
             window.update()
-        } else commit(selected)
+        } else commitChoice(indices.getOrNull(selected) ?: -1)
     }
 
-    private fun commit(index: Int) {
+    private fun commitChoice(index: Int) {
         if (!window.isShowing) return
         window.dismiss()
         if (index in cells.indices) choose(index)
