@@ -136,7 +136,7 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
                 R.id.emojiKey -> SpecialKey.EMOJI.name
                 R.id.caretKey -> SpecialKey.CLIPBOARD.name
                 R.id.pieupKey -> SpecialKey.IMGBB.name
-                R.id.spaceKey, R.id.splitSpaceKey -> SpecialKey.CLIPBOARD.name
+                R.id.spaceKey, R.id.splitSpaceKey -> SpecialKey.ARROW.name
                 else -> null
             } else null)
     }
@@ -169,11 +169,16 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
         showNumberHints = prefs.getBoolean("numberHints", true)
         tapLabel = assignmentLabel("tap")
         holdLabel = assignmentLabel("hold")
-        val customHold = prefs.getString("$keyId.hold.text", null)
-        holdCaption = if (customHold != null) {
-            customHold.takeIf { prefs.getBoolean("userPhraseHints", true) }?.lineSequence()?.firstOrNull()
-        } else {
-            defaultHold?.takeIf { it == holdLabel && it.codePointCount(0, it.length) == 1 && !it.first().isDigit() }
+        val hold = holdLabel
+        holdCaption = when {
+            punctuationPalette -> "문장부호"
+            hold == null || hold.singleOrNull()?.isDigit() == true -> null
+            prefs.contains("$keyId.hold.text") && !prefs.getBoolean("userPhraseHints", true) -> null
+            else -> when (functionFor("hold")) {
+                SpecialKey.IMGBB.name -> "ImgBB"
+                SpecialKey.HANJA.name -> "한자"
+                else -> hold.lineSequence().firstOrNull { it.isNotBlank() }?.trim()
+            }
         }
         contentDescription = tapLabel ?: when (id) {
             R.id.tildeKey -> "복사"
@@ -248,8 +253,7 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
             val room = (mainTop - hintTop - density).coerceAtLeast(0f)
             hintPaint.textSize = minOf(hintSize, room)
             val maxWidth = width * .8f
-            val shortened = if (hintPaint.measureText(caption) <= maxWidth) caption else caption.take(4) + "…"
-            val shown = TextUtils.ellipsize(shortened, hintPaint, maxWidth, TextUtils.TruncateAt.END)
+            val shown = TextUtils.ellipsize(caption, hintPaint, maxWidth, TextUtils.TruncateAt.END)
             canvas.drawText(shown, 0, shown.length, width - insetX - 6 * density, hintTop - hintPaint.ascent(), hintPaint)
         } else if (showNumberHints && holdLabel?.singleOrNull()?.isDigit() == true) {
             canvas.drawText(holdLabel!!, width - insetX - 6 * density, hintTop - hintPaint.ascent(), hintPaint)

@@ -779,14 +779,18 @@ class SettingsActivity : KeyboardSettingsScreen() {
         heading(page, if (isCurrent) "지금 입력에 쓰는 값" else "선택한 손과 화면의 값")
         val values = settingGroup(page)
         val board = review.board.board
-        val calibrated = board.boundaryAdjusted || board.codaBoundaries.isNotEmpty() || board.usingDeleteEdge
         fun stateRow(title: String, applied: Boolean, detail: String = "") {
             val line = row(values).apply { gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(48); setPadding(dp(12), 0, dp(12), 0) }
             text(line, title, 16).layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             statusBadge(line, (if (applied && !isCurrent) "저장됨 · 미적용" else if (applied) "적용 중" else "기본값") + detail, applied && isCurrent)
         }
         val hand = handScope
-        stateRow("키 경계", calibrated)
+        stateRow("키 경계", board.boundaryAdjusted)
+        stateRow("홑받침 전용 경계", board.codaBoundaries.isNotEmpty())
+        if (board.codaBoundaries.isNotEmpty()) {
+            text(values, board.codaBoundaries.joinToString(" · ") { "${it.donor} → ${it.target} ${it.percent}%" },
+                14, R.color.settings_secondary).setPadding(dp(12), 0, dp(12), dp(8))
+        }
         stateRow("긋기 각도", prefs.contains(manualAngleKey(displayScope, hand)) || prefs.contains(review.angleKey) ||
             review.keyAngles.isNotEmpty() || (isCurrent && prefs.anglePreset() == AnglePreset.CUSTOM))
         stateRow("긋기 길이", prefs.contains(manualLengthKey(displayScope, hand)) || prefs.contains(review.lengthKey) ||

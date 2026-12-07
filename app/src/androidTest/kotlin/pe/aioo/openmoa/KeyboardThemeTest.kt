@@ -50,13 +50,21 @@ class KeyboardThemeTest {
         }
     }
 
-    @Test fun englishHoldSymbolsAreVisibleBeforeTouchingTheKey() {
+    @Test fun englishHoldSymbolsAreVisibleBeforeTouchingTheKey() =
+        assertHoldHints(R.layout.querty_view, listOf(R.id.oneKey, R.id.wKey, R.id.iKey, R.id.mKey))
+
+    @Test fun koreanHoldActionsAndPhrasesAreVisibleBeforeTouchingTheKey() =
+        assertHoldHints(R.layout.open_moa_view, listOf(R.id.kieukKey, R.id.chieutKey,
+            R.id.tieutKey, R.id.pieupKey, R.id.emojiKey, R.id.caretKey,
+            R.id.hanjaNumberPunctuationKey, R.id.commaQuestionDotExclamationKey, R.id.spaceKey))
+
+    private fun assertHoldHints(layout: Int, ids: List<Int>) {
         val instrument = InstrumentationRegistry.getInstrumentation()
         instrument.runOnMainSync {
             val ctx = keyboardContext(instrument.targetContext, false)
-            val board = LayoutInflater.from(ctx).inflate(R.layout.querty_view, null)
+            val board = LayoutInflater.from(ctx).inflate(layout, null)
             val density = ctx.resources.displayMetrics.density
-            for (id in listOf(R.id.oneKey, R.id.wKey, R.id.iKey, R.id.mKey)) {
+            for (id in ids) {
                 val key = board.findViewById<TextView>(id)
                 val w = (40 * density).toInt()
                 val h = (54 * density).toInt()
