@@ -536,8 +536,8 @@ class SettingsActivity : KeyboardSettingsScreen() {
         }
         val heights = listOf(240, 280, 320)
         val names = listOf("낮게", "표준", "높게")
-        val index = heights.indexOf(prefs.getInt("heightDp.$profile", 280)).coerceAtLeast(0)
-        val label = if (originalBoardProportions && !prefs.contains("heightDp.$profile")) "기존 높이" else names[index]
+        val index = heights.indexOf(prefs.getInt("heightDp.$profile", if (profile == "wide") 320 else 280)).coerceAtLeast(0)
+        val label = if (profile != "wide" && originalBoardProportions && !prefs.contains("heightDp.$profile")) "기존 높이" else names[index]
         button(page, "자판 높이 · $label") {
             choices("자판 높이", names, index) {
                 prefs.edit().putInt("heightDp.$profile", heights[it]).apply()

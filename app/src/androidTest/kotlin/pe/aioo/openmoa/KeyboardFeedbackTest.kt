@@ -14,9 +14,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import pe.aioo.openmoa.config.BoardPosition
 import pe.aioo.openmoa.config.keyboardContext
+import pe.aioo.openmoa.config.keyboardHeightPx
+import pe.aioo.openmoa.config.keyboardProfile
 import pe.aioo.openmoa.config.keyboardPreferences
 import pe.aioo.openmoa.view.KeyboardFrameLayout
 import pe.aioo.openmoa.view.keyboardview.NumberView
+import pe.aioo.openmoa.view.keyboardview.PhoneView
 import pe.aioo.openmoa.view.keyboardview.OpenMoaView
 import pe.aioo.openmoa.view.keyboardview.qwerty.QuertyView
 import pe.aioo.openmoa.view.message.StringKeyMessage
@@ -88,13 +91,14 @@ class KeyboardFeedbackTest {
                 for ((alignment, expectedLeft) in listOf(BoardPosition.LEFT to 80,
                     BoardPosition.CENTER to 275, BoardPosition.RIGHT to 470)) {
                     prefs.edit().putString(position, alignment.name).apply()
-                    val pad = NumberView(ctx)
-                    pad.measure(View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY),
-                        View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY))
-                    pad.layout(0, 0, 1000, 360)
-                    val grid = pad.findViewById<View>(R.id.constraintLayout)
-                    assertEquals(alignment.name, expectedLeft, grid.left)
-                    assertEquals(alignment.name, 450, grid.width)
+                    for (pad in listOf(NumberView(ctx), PhoneView(ctx))) {
+                        pad.measure(View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY))
+                        pad.layout(0, 0, 1000, 360)
+                        val grid = pad.findViewById<View>(R.id.constraintLayout)
+                        assertEquals(alignment.name, expectedLeft, grid.left)
+                        assertEquals(alignment.name, 450, grid.width)
+                    }
                 }
             } finally {
                 prefs.edit().apply {
@@ -125,6 +129,42 @@ class KeyboardFeedbackTest {
                 assertEquals(minOf(requested, limit - root.paddingBottom), frame.height)
                 val enter = board.findViewById<View>(R.id.enterKey)
                 assertTrue(enter.height > 0 && enter.bottom <= frame.height)
+            }
+        }
+    }
+
+    @Test fun rotatingTheKeyboardKeepsKeySizesOnEachScreen() {
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        instrument.runOnMainSync {
+            val target = instrument.targetContext
+            for (short in listOf(360, 640)) {
+                fun sizes(width: Int, height: Int): List<Pair<Int, Int>> {
+                    val config = Configuration(target.resources.configuration).apply {
+                        densityDpi = 160
+                        screenWidthDp = width
+                        screenHeightDp = height
+                        smallestScreenWidthDp = short
+                        orientation = if (width < height) Configuration.ORIENTATION_PORTRAIT
+                                      else Configuration.ORIENTATION_LANDSCAPE
+                    }
+                    val ctx = keyboardContext(target.createConfigurationContext(config))
+                    val frame = KeyboardFrameLayout(ctx)
+                    val h = ctx.keyboardHeightPx(ctx.keyboardProfile)
+                    if (short == 640) assertEquals(320, h)
+                    return listOf(OpenMoaView(ctx), QuertyView(ctx), NumberView(ctx), PhoneView(ctx)).map { pad ->
+                        frame.setKeyboardView(pad)
+                        frame.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+                        frame.layout(0, 0, width, h)
+                        val grid = pad.findViewById<android.view.ViewGroup>(R.id.constraintLayout)
+                        val keys = (0 until grid.childCount).map(grid::getChildAt).filter { it.visibility == View.VISIBLE }
+                        if (short == 640 && pad is OpenMoaView) {
+                            assertTrue(keys.maxOf { it.right } - keys.minOf { it.left } >= 360)
+                        }
+                        keys.map { it.width to it.height }
+                    }.flatten()
+                }
+                assertEquals("short side ${short}dp", sizes(short, 840), sizes(840, short))
             }
         }
     }

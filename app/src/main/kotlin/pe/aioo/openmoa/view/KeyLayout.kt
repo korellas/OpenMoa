@@ -276,8 +276,8 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
         val language = geometryLanguage
         val position = prefs.boardPosition(profile, language)
         val density = resources.displayMetrics.density
-        val span = width * prefs.boardWidth(profile, language, position) / 100
-        val margin = minOf(width - span, width * prefs.boardMargin(profile, language) / 100)
+        val span = context.boardSpanPx(width, profile, language, position)
+        val margin = prefs.boardMarginPx(width, span, profile, language)
         val origin = when (position) {
             BoardPosition.LEFT -> margin
             BoardPosition.RIGHT -> width - span - margin

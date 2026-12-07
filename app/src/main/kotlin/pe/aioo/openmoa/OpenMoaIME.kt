@@ -620,8 +620,10 @@ class OpenMoaIME : InputMethodService() {
                     it.setPageOrNextPage(0)
                     it.setLanguage(mode == IMEMode.IME_EN_PUNCTUATION)
                 }
-                is NumberView -> it.profile = inputProfile
-                is PhoneView -> it.setPageOrNextPage(0)
+                is NumberPadLayout -> {
+                    it.profile = inputProfile
+                    if (it is PhoneView) it.setPageOrNextPage(0)
+                }
                 is ArrowView -> it.setSelectingOrToggleSelecting(false)
             }
             binding.keyboardFrameLayout.setKeyboardView(it)

@@ -53,12 +53,15 @@ val Context.originalBoardProportions: Boolean get() {
 
 fun Context.keyboardHeightPx(profile: String): Int {
     val metrics = resources.displayMetrics
-    if (originalBoardProportions && !keyboardPreferences.contains("heightDp.$profile")) {
-        val width = if (profile == "wide") metrics.widthPixels * .42f else metrics.widthPixels.toFloat()
-        return kotlin.math.round(minOf(width * .60f, resources.configuration.screenHeightDp * metrics.density * .40f)).toInt()
+    val config = resources.configuration
+    val prefs = keyboardPreferences
+    val heightDp = when {
+        prefs.contains("heightDp.$profile") -> prefs.getInt("heightDp.$profile", 280).coerceIn(220, 320).toFloat()
+        profile == "wide" -> 320f
+        originalBoardProportions -> config.smallestScreenWidthDp * .60f
+        else -> 280f
     }
-    val height = keyboardPreferences.getInt("heightDp.$profile", 280).coerceIn(220, 320) * metrics.density
-    return kotlin.math.round(minOf(height, resources.configuration.screenHeightDp * metrics.density * .40f)).toInt()
+    return kotlin.math.round(minOf(heightDp, config.screenHeightDp.toFloat()) * metrics.density).toInt()
 }
 
 enum class BoardPosition(val label: String) {
@@ -89,8 +92,24 @@ fun SharedPreferences.boardWidth(profile: String, language: String, position: Bo
     return getInt("boardWidth.$profile.$language", initial).coerceIn(30, 100)
 }
 
+internal fun Context.boardSpanPx(width: Int, profile: String, language: String, position: BoardPosition,
+                                 numberPadPercent: Int? = null): Int {
+    val prefs = keyboardPreferences
+    val percent = numberPadPercent ?: prefs.boardWidth(profile, language, position)
+    val span = width * percent / 100
+    if (profile != "wide" || (numberPadPercent == null && prefs.contains("boardWidth.$profile.$language"))) return span
+    val minimum = kotlin.math.round(360 * resources.displayMetrics.density).toInt()
+    return span.coerceIn(minOf(width, minimum), width)
+}
+
 fun SharedPreferences.boardMargin(profile: String, language: String) =
     getInt("boardMargin.$profile.$language", if (profile == "wide") 5 else 0).coerceIn(0, 25)
+
+internal fun SharedPreferences.boardMarginPx(width: Int, span: Int, profile: String, language: String): Int {
+    val margin = width * boardMargin(profile, language) / 100
+    // If both edge margins no longer fit, keep a side-aligned pad on its selected side.
+    return if (width - span < 2 * margin) 0 else margin
+}
 
 fun SharedPreferences.splitGap(profile: String, language: String) =
     getInt("splitGap.$profile.$language", if (profile == "wide") 27 else 14).coerceIn(4, 42)

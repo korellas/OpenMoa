@@ -3,7 +3,7 @@ package pe.aioo.openmoa.view.keyboardview
 import android.annotation.SuppressLint
 import android.content.Context
 import android.util.AttributeSet
-import androidx.constraintlayout.widget.ConstraintLayout
+import android.view.LayoutInflater
 import pe.aioo.openmoa.R
 import pe.aioo.openmoa.databinding.PhoneViewBinding
 import pe.aioo.openmoa.view.keytouchlistener.FunctionalKeyTouchListener
@@ -13,28 +13,14 @@ import pe.aioo.openmoa.view.keytouchlistener.SimpleKeyTouchListener
 import pe.aioo.openmoa.view.message.SpecialKeyMessage
 import pe.aioo.openmoa.view.message.StringKeyMessage
 
-class PhoneView : ConstraintLayout {
+class PhoneView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null, defStyle: Int = 0) :
+    NumberPadLayout(context, attrs, defStyle) {
 
-    constructor(context: Context) : super(context) {
-        init()
-    }
-    constructor(context: Context, attrs: AttributeSet) : super(context, attrs) {
-        init()
-    }
-    constructor(context: Context, attrs: AttributeSet, defStyle: Int) : super(
-        context,
-        attrs,
-        defStyle
-    ) {
-        init()
-    }
-
-    private lateinit var binding: PhoneViewBinding
+    private val binding: PhoneViewBinding
     private var page = 0
 
-    private fun init() {
-        inflate(context, R.layout.phone_view, this)
-        binding = PhoneViewBinding.bind(this)
+    init {
+        binding = PhoneViewBinding.inflate(LayoutInflater.from(context), this, true)
         setPageOrNextPage(0, true)
         setOnTouchListeners()
     }
