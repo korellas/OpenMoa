@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.StateListDrawable
@@ -31,7 +30,6 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
     private val prefs = context.keyboardPreferences
     private val density = resources.displayMetrics.density
     private val defaultFont = (textSize / density).roundToInt()
-    private val vowelKey: Boolean
     private val hintTextPx = 11f * density
     private val hintPaint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = hintTextPx
@@ -82,13 +80,11 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
         alternates = values.getString(R.styleable.EditableKey_holdAlternates).orEmpty()
         defaultHold = values.getString(R.styleable.EditableKey_holdText)
         val function = values.getBoolean(R.styleable.EditableKey_functionKey, false)
-        vowelKey = values.getBoolean(R.styleable.EditableKey_vowelKey, false)
         values.recycle()
         val base = MaterialColors.getColor(context, R.attr.keyBackground, 0)
         val isLetter = text.singleOrNull()?.let { it in "ㅃㅉㄸㄲㅆ" } == true
         val normal = if (id == R.id.enterKey) MaterialColors.getColor(context, R.attr.enterSurface,
             if (function) MaterialColors.getColor(context, R.attr.functionKeyBackground, base) else base)
-        else if (vowelKey) MaterialColors.getColor(context, R.attr.vowelSurface, base)
         else if (function && !isLetter) MaterialColors.getColor(context, R.attr.functionKeyBackground, base) else base
         fun face(color: Int) = InsetDrawable(GradientDrawable().apply {
             setColor(color)
@@ -101,8 +97,8 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
         }
         includeFontPadding = false
         setPadding(0, 0, 0, 0)
-        typeface = if (vowelKey) Typeface.create(context.keyTypeface, 700, false) else context.keyTypeface
-        if (function && !isLetter && !vowelKey) setTextColor(MaterialColors.getColor(context, R.attr.functionInk, currentTextColor))
+        typeface = context.keyTypeface
+        if (function && !isLetter) setTextColor(MaterialColors.getColor(context, R.attr.functionInk, currentTextColor))
         paint.isFakeBoldText = false
         gravity = Gravity.CENTER
         maxLines = 1
@@ -119,8 +115,7 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
         if (field != KeyDimension.FONT) field.initial else when {
             id == R.id.spaceKey || id == R.id.splitSpaceKey -> 12
             text.toString() in listOf("ㅃ","ㅉ","ㄸ","ㄲ","ㅆ") || text.singleOrNull()?.isDigit() == true -> 18
-            vowelKey -> 24
-            board.tag == "ko" && text.singleOrNull()?.let { it in 'ㄱ'..'ㅎ' } == true -> 22
+            board.tag == "ko" && text.singleOrNull()?.let { it in 'ㄱ'..'ㅣ' || it == 'ㆍ' } == true -> 22
             defaultFont < 16 || (id == R.id.enterKey && text.toString() != defaultLabel && assignmentLabel("tap") == null) -> 15
             else -> defaultFont
         })
@@ -164,7 +159,6 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
         setTextSize(TypedValue.COMPLEX_UNIT_DIP, dimension(KeyDimension.FONT).toFloat())
         if (id == R.id.enterKey) setTextColor(MaterialColors.getColor(context, R.attr.enterInk,
             MaterialColors.getColor(context, R.attr.keyForegroundLocked, currentTextColor)))
-        else if (vowelKey) setTextColor(MaterialColors.getColor(context, R.attr.keyForeground, currentTextColor))
         showNumberHints = prefs.getBoolean("numberHints", true)
         tapLabel = assignmentLabel("tap")
         holdLabel = assignmentLabel("hold")

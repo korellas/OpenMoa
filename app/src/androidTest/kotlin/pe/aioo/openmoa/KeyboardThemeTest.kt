@@ -40,14 +40,36 @@ class KeyboardThemeTest {
             val u = board.findViewById<TextView>(R.id.uKey)
             assertEquals(u.typeface.weight, i.typeface.weight)
             assertEquals(u.textSize, i.textSize, 0f)
-            fun face(key: TextView): Int {
-                val image = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
-                key.background.setBounds(0, 0, 100, 100)
-                key.background.draw(Canvas(image))
-                return image.getPixel(50, 50)
-            }
             assertEquals(face(u), face(i))
         }
+    }
+
+    @Test fun koreanVowelsMatchConsonantsAcrossThemes() {
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        instrument.runOnMainSync {
+            val ctx = instrument.targetContext
+            val themes = listOf(keyboardContext(ctx, false),
+                android.view.ContextThemeWrapper(ctx, R.style.Theme_OpenMoa_Paper),
+                keyboardContext(ctx, true), customKeyboardContext(ctx, ctx.savedKeyboardColors()))
+            for (theme in themes) {
+                val board = LayoutInflater.from(theme).inflate(R.layout.open_moa_view, null)
+                val consonant = board.findViewById<TextView>(R.id.giyeokKey)
+                for (id in listOf(R.id.euKey, R.id.araeaKey, R.id.iKey)) {
+                    val vowel = board.findViewById<TextView>(id)
+                    assertEquals(face(consonant), face(vowel))
+                    assertEquals(consonant.currentTextColor, vowel.currentTextColor)
+                    assertEquals(consonant.typeface.weight, vowel.typeface.weight)
+                    assertEquals(consonant.textSize, vowel.textSize, 0f)
+                }
+            }
+        }
+    }
+
+    private fun face(key: TextView): Int {
+        val image = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
+        key.background.setBounds(0, 0, 100, 100)
+        key.background.draw(Canvas(image))
+        return image.getPixel(50, 50)
     }
 
     @Test fun englishHoldSymbolsAreVisibleBeforeTouchingTheKey() =

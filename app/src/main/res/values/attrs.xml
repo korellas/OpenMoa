@@ -12,14 +12,12 @@
     <attr name="holdAlternates" format="string" />
     <attr name="functionKey" format="boolean" />
 
-    <attr name="vowelSurface" format="color" />
     <attr name="functionInk" format="color" />
     <attr name="enterInk" format="color|reference" />
     <attr name="enterSurface" format="color|reference" />
     <attr name="functionKeyBackground" format="color" />
     <declare-styleable name="EditableKey">
         <attr name="functionKey" />
-        <attr name="vowelKey" format="boolean" />
         <attr name="holdText" />
         <attr name="holdAlternates" />
     </declare-styleable>

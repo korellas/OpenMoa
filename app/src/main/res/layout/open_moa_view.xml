@@ -267,7 +267,6 @@
     <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/iKey"
         style="@style/KeyStyle"
-        app:vowelKey="true"
         android:text="@string/key_i"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintHorizontal_weight="1"
@@ -343,7 +342,6 @@
     <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/euKey"
         style="@style/KeyStyle"
-        app:vowelKey="true"
         android:text="@string/key_eu"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintHorizontal_weight="1"
@@ -355,7 +353,6 @@
     <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/araeaKey"
         style="@style/KeyStyle"
-        app:vowelKey="true"
         android:text="@string/key_araea"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintHorizontal_weight="1"
