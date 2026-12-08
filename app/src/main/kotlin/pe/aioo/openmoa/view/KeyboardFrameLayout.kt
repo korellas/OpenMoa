@@ -23,6 +23,7 @@ import pe.aioo.openmoa.config.keyboardPreferences
 import pe.aioo.openmoa.config.boardMarginPx
 import pe.aioo.openmoa.config.boardSpanPx
 import pe.aioo.openmoa.config.dockPositions
+import pe.aioo.openmoa.config.splitGap
 import kotlin.math.abs
 import pe.aioo.openmoa.view.keyboardview.NumberPadLayout
 import kotlin.math.roundToInt
@@ -58,9 +59,13 @@ class KeyboardFrameLayout : FrameLayout {
     }
     private lateinit var leftButton: ImageButton
     private lateinit var rightButton: ImageButton
+    internal lateinit var cursorTools: CursorTools
+        private set
+    private lateinit var splitHandle: EnglishSplitHandle
     internal var referenceWidth = 0
         private set
 
+    private var splitOffset = 0f
     private var boardLeft = 0f
     private var boardWidth = 0
     private var edgeMargin = 0
@@ -76,6 +81,11 @@ class KeyboardFrameLayout : FrameLayout {
         binding = KeyboardFrameLayoutBinding.bind(this)
         leftButton = moveButton(-1)
         rightButton = moveButton(1)
+        cursorTools = CursorTools(context)
+        addView(cursorTools, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        splitHandle = EnglishSplitHandle(context)
+        val size = leftButton.layoutParams.width
+        addView(splitHandle, LayoutParams(size, size, Gravity.LEFT or Gravity.TOP))
     }
 
     private fun moveButton(step: Int): ImageButton {
@@ -160,6 +170,15 @@ class KeyboardFrameLayout : FrameLayout {
         }
         place(leftButton, x - leftButton.width, (above || x >= paddingLeft + leftButton.width) && position != BoardPosition.LEFT)
         place(rightButton, x + boardWidth, (above || x + boardWidth + rightButton.width <= width - paddingRight) && position != BoardPosition.RIGHT)
+        if (keys?.tag == "ko" && slot.translationX == 0f && pressedButton == null) {
+            cursorTools.visibility = VISIBLE
+            cursorTools.arrange((x - cursorTools.left).roundToInt(),
+                (x + boardWidth - cursorTools.left).roundToInt(), position ?: return, above)
+        } else cursorTools.visibility = INVISIBLE
+        if (splitHandle.visibility == VISIBLE && keys?.tag == "en") {
+            splitHandle.translationX += slot.translationX - splitOffset
+            splitOffset = slot.translationX
+        }
     }
 
     private fun animateFrom(x: Float) {
@@ -185,6 +204,10 @@ class KeyboardFrameLayout : FrameLayout {
 
     fun setKeyboardView(view: View) {
         resetMotion()
+        cursorTools.resetGesture()
+        cursorTools.visibility = INVISIBLE
+        splitHandle.clearBoard()
+        splitOffset = 0f
         keyPreview.dismiss()
         keys = view.findViewById<View>(R.id.constraintLayout) as? KeyLayout
         numberPad = view as? NumberPadLayout
@@ -195,6 +218,14 @@ class KeyboardFrameLayout : FrameLayout {
         }
         slot.removeAllViews()
         slot.addView(view)
+        // Joined English keys can travel beyond their resting slot while splitting.
+        val clip = keys?.tag != "en"
+        (slot.parent as ViewGroup).clipChildren = clip
+        slot.clipChildren = clip
+        if (!clip) {
+            (view as? ViewGroup)?.clipChildren = false
+            keys?.clipChildren = false
+        }
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -219,6 +250,16 @@ class KeyboardFrameLayout : FrameLayout {
                 // Custom widths can leave too little space beside a centered board.
                 if (travel in 1 until 2 * buttonSize) params.topMargin = buttonSize
             }
+            if (profile == "wide" && keys?.tag == "en" && dock != null) {
+                val span = context.boardSpanPx(params.width, "wide", language, dock)
+                val base = context.boardSpanPx(referenceWidth, "wide", language, dock)
+                val baseGap = base * context.keyboardPreferences.splitGap("wide", language) / 100
+                val gap = span - base + baseGap - 2 * minOf(baseGap / 3, (base - baseGap) / 20)
+                if ((dock == BoardPosition.SPLIT && gap < splitHandle.layoutParams.width) ||
+                    (dock != BoardPosition.SPLIT && available - span < 2 * splitHandle.layoutParams.width)) {
+                    params.topMargin = splitHandle.layoutParams.height
+                }
+            }
             params.gravity = when (dock) {
                 BoardPosition.LEFT -> Gravity.LEFT
                 BoardPosition.RIGHT -> Gravity.RIGHT
@@ -233,7 +274,20 @@ class KeyboardFrameLayout : FrameLayout {
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         super.onLayout(changed, l, t, r, b)
         val dock = position
+        val english = keys?.takeIf { it.tag == "en" && profile == "wide" }
+        if (english != null && dock != null) {
+            val rail = (slot.layoutParams as LayoutParams).topMargin > 0
+            val top = if (rail) paddingTop else paddingTop + (slot.height / 4 - splitHandle.height / 2).coerceAtLeast(0)
+            splitHandle.place(english, dock, paddingLeft + slot.left, width, top, rail && dock !in dockPositions)
+            // Side-aligned controls share the top strip if custom widths fill the screen.
+            if (rail && dock in dockPositions) {
+                splitHandle.x = width / 2f + rightButton.width
+            }
+            splitOffset = 0f
+        }
+        if (english == null && splitHandle.visibility == VISIBLE) splitHandle.clearBoard()
         if (profile != "wide" || dock == null || dock !in dockPositions) {
+            cursorTools.visibility = INVISIBLE
             resetMotion()
             return
         }
@@ -248,6 +302,10 @@ class KeyboardFrameLayout : FrameLayout {
 
     override fun onDetachedFromWindow() {
         resetMotion()
+        cursorTools.resetGesture()
+        cursorTools.visibility = INVISIBLE
+        splitHandle.clearBoard()
+        splitOffset = 0f
         keyPreview.dismiss()
         super.onDetachedFromWindow()
     }

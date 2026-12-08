@@ -20,6 +20,10 @@ internal var SharedPreferences.englishAutoCapitalization: Boolean
     get() = getBoolean("englishAutoCapitalization", false)
     set(value) { edit().putBoolean("englishAutoCapitalization", value).apply() }
 
+internal var SharedPreferences.cursorPadOnLeft: Boolean
+    get() = getBoolean("cursorPadOnLeft", calibrationHand() != AnglePreset.LEFT)
+    set(value) { edit().putBoolean("cursorPadOnLeft", value).apply() }
+
 internal var SharedPreferences.firstVowelHaptic: Boolean
     get() = getBoolean("firstVowelHaptic", true)
     set(value) { edit().putBoolean("firstVowelHaptic", value).apply() }
@@ -93,6 +97,7 @@ fun Context.boardWidth(profile: String, language: String, position: BoardPositio
                        boardHeight: Int = keyboardHeightPx(profile)): Int {
     val aligned = position in dockPositions
     val initial = when {
+        profile == "wide" && language == "en" && position == BoardPosition.CENTER -> 100 - keyboardPreferences.splitGap(profile, language)
         profile == "wide" && aligned -> {
             // The cover keyboard is about 1.62 times as wide as it is tall.
             val width = referenceWidth.coerceAtLeast(1)

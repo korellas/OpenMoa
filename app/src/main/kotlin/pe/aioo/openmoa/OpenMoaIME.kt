@@ -297,7 +297,7 @@ class OpenMoaIME : InputMethodService() {
                 KeyEvent.ACTION_DOWN,
                 keyCode,
                 0,
-                metaState,
+                if (withShift) metaState or KeyEvent.META_SHIFT_ON else metaState,
                 0,
                 0,
                 KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE,
@@ -742,6 +742,12 @@ class OpenMoaIME : InputMethodService() {
         }
         view.doOnAttach { it.requestApplyInsets() }
         binding.keyboardFrameLayout.onKeyMessage = ::handleKeyMessage
+        binding.keyboardFrameLayout.cursorTools.moveCursor = { keyCode, extend ->
+            if (currentInputConnection != null) {
+                if (composingText.isNotEmpty()) finishComposing()
+                sendKeyDownUpEvent(keyCode, withShift = extend)
+            }
+        }
         inputProfile = keyboardProfile
         binding.keyboardFrameLayout.layoutParams.height = keyboardHeightPx(inputProfile)
         setKeyboard(imeMode)
@@ -753,6 +759,11 @@ class OpenMoaIME : InputMethodService() {
         captureClipboard()
         statistics.resetSession()
         if (preferencesChanged) setInputView(onCreateInputView())
+        binding.keyboardFrameLayout.cursorTools.apply {
+            resetGesture()
+            hasSelection = info != null && info.initialSelStart >= 0 && info.initialSelEnd >= 0 &&
+                info.initialSelStart != info.initialSelEnd
+        }
         otpViewActive = true
         refreshClipboardOtp()
         val trial = info?.takeIf { it.packageName == packageName }?.extras
@@ -838,7 +849,10 @@ class OpenMoaIME : InputMethodService() {
     override fun onFinishInputView(finishingInput: Boolean) {
         otpViewActive = false
         renderClipboardOtp()
-        if (::binding.isInitialized) binding.keyboardFrameLayout.keyPreview.dismiss()
+        if (::binding.isInitialized) {
+            binding.keyboardFrameLayout.cursorTools.resetGesture()
+            binding.keyboardFrameLayout.keyPreview.dismiss()
+        }
         if (insertPanel != null || hanjaPanel != null) setKeyboard(imeMode)
         if (::keyboardViews.isInitialized) {
             val board = keyboardViews[imeMode]?.findViewById<View>(R.id.constraintLayout)
@@ -866,6 +880,8 @@ class OpenMoaIME : InputMethodService() {
             candidatesStart,
             candidatesEnd
         )
+        if (::binding.isInitialized) binding.keyboardFrameLayout.cursorTools.hasSelection =
+            newSelStart >= 0 && newSelEnd >= 0 && newSelStart != newSelEnd
         if (otpCodes.isNotEmpty() && otpViewActive) renderClipboardOtp()
         if (composingText.isNotEmpty() &&
             (newSelStart != candidatesEnd || newSelEnd != candidatesEnd)

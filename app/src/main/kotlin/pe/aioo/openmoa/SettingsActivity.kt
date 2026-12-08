@@ -685,6 +685,11 @@ class SettingsActivity : KeyboardSettingsScreen() {
         val boards = settingGroup(page)
         settingRow(boards, "한글 자판", "자음·모음 키와 배치") { openEditor("ko") }
         settingRow(boards, "영문 자판", "알파벳·숫자 키와 배치") { openEditor("en") }
+        if (profile == "wide") {
+            toggle(boards, "가운데 자판의 커서패드를 왼쪽에 배치", prefs.cursorPadOnLeft) {
+                prefs.cursorPadOnLeft = it
+            }
+        }
         val numberPositions = listOf(null) + dockPositions
         val defaultLabel = if (profile == "wide") "한글 자판 따름" else "전체 폭"
         val labels = numberPositions.map { it?.label ?: defaultLabel }
