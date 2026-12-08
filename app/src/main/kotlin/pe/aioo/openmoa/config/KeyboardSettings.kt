@@ -63,8 +63,7 @@ fun Context.keyboardHeightPx(profile: String): Int {
     val prefs = keyboardPreferences
     val heightDp = when {
         prefs.contains("heightDp.$profile") -> prefs.getInt("heightDp.$profile", 280).coerceIn(220, 320).toFloat()
-        profile == "wide" -> 320f
-        originalBoardProportions -> config.smallestScreenWidthDp * .60f
+        profile != "wide" && originalBoardProportions -> config.smallestScreenWidthDp * .60f
         else -> 280f
     }
     return kotlin.math.round(minOf(heightDp, config.screenHeightDp.toFloat()) * metrics.density).toInt()

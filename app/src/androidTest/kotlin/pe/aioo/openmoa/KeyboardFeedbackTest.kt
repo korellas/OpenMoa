@@ -178,7 +178,7 @@ class KeyboardFeedbackTest {
                     val ctx = keyboardContext(target.createConfigurationContext(config))
                     val frame = KeyboardFrameLayout(ctx)
                     val h = ctx.keyboardHeightPx(ctx.keyboardProfile)
-                    if (short == 640) assertEquals(320, h)
+                    if (short == 640) assertEquals(280, h)
                     return listOf(OpenMoaView(ctx), QuertyView(ctx), NumberView(ctx), PhoneView(ctx)).map { pad ->
                         frame.setKeyboardView(pad)
                         frame.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
