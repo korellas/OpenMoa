@@ -9,6 +9,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import org.junit.Test
 import pe.aioo.openmoa.config.KeyDimension
+import pe.aioo.openmoa.config.calibrationHand
+import pe.aioo.openmoa.config.keyboardProfile
+import pe.aioo.openmoa.config.keyDistancePx
 import pe.aioo.openmoa.config.keyboardPreferences
 import pe.aioo.openmoa.view.ContactBoard
 import pe.aioo.openmoa.stats.KeyContact
@@ -16,6 +19,53 @@ import pe.aioo.openmoa.stats.DensityMap
 import pe.aioo.openmoa.view.EditableKey
 
 class SettingsNavigationTest {
+    @Test fun calibrationSwitchesRestoreSavedValuesIndependently() {
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val prefs = activity.keyboardPreferences
+                val profile = activity.keyboardProfile
+                val hand = prefs.calibrationHand()
+                val scope = "$profile.$hand"
+                fun board() = ContactBoard(activity, profile, hand, emptyList()).board
+                val layout = board()
+                val edge = layout.adaptive.edges.first { it.target == "ㄴ" }
+                val rules = "codaRules.${layout.adaptiveScope}"
+                val length = "distance.$scope.ㄴ"
+                val previous = prefs.all
+                val keys = listOf(rules, length, "adaptiveEnabled.$scope", "codaEnabled.$scope", "lengthEnabled.$scope")
+                try {
+                    prefs.edit().putStringSet(rules, setOf(edge.encode())).putInt(length, 47)
+                        .putBoolean("adaptiveEnabled.$scope", false).remove("codaEnabled.$scope")
+                        .remove("lengthEnabled.$scope").apply()
+                    activity.choose("보정과 통계")
+                    assertTrue(board().codaBoundaries.isEmpty())
+                    activity.choose("홑받침 전용 경계 사용")
+                    assertTrue(edge in board().codaBoundaries)
+                    val calibrated = activity.keyDistancePx(profile, "ㄴ", hand)
+                    activity.choose("긋기 길이 보정 사용")
+                    assertTrue(activity.keyDistancePx(profile, "ㄴ", hand) != calibrated)
+                    assertTrue(edge in board().codaBoundaries)
+                    assertEquals(47, prefs.getInt(length, 0))
+                    activity.choose("홑받침 전용 경계 사용")
+                    assertTrue(board().codaBoundaries.isEmpty())
+                    activity.choose("긋기 길이 보정 사용")
+                    assertEquals(calibrated, activity.keyDistancePx(profile, "ㄴ", hand), 0f)
+                    assertEquals(setOf(edge.encode()), prefs.getStringSet(rules, null))
+                    assertFalse(prefs.getBoolean("adaptiveEnabled.$scope", true))
+                } finally {
+                    val edit = prefs.edit()
+                    for (key in keys) when (val old = previous[key]) {
+                        is Boolean -> edit.putBoolean(key, old)
+                        is Int -> edit.putInt(key, old)
+                        is Set<*> -> edit.putStringSet(key, old.filterIsInstance<String>().toSet())
+                        else -> edit.remove(key)
+                    }
+                    edit.apply()
+                }
+            }
+        }
+    }
+
     private fun SettingsActivity.choose(label: String) {
         val root = findViewById<android.view.ViewGroup>(android.R.id.content)
         val text = root.descendants.filterIsInstance<TextView>().first { it.text.toString() == label }

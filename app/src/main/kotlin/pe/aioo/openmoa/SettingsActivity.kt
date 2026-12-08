@@ -645,6 +645,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
         toggle(group, "누를 때 글자 미리보기", prefs.getBoolean("gesturePreview", true)) {
             prefs.edit().putBoolean("gesturePreview", it).apply()
         }
+        toggle(group, "첫 모음 인식 시 진동", prefs.firstVowelHaptic) { prefs.firstVowelHaptic = it }
         val options = holdDelays.map { if (it == 0) "시스템 (${ViewConfiguration.getLongPressTimeout()}ms)" else "${it}ms" }
         fun index() = holdDelays.indexOf(prefs.getInt("holdDelayMs", 0)).coerceAtLeast(0)
         settingRow(group, "길게 누르는 시간", options[index()], kind = RowKind.CHOOSE) {
@@ -786,15 +787,33 @@ class SettingsActivity : KeyboardSettingsScreen() {
         }
         val hand = handScope
         stateRow("키 경계", board.boundaryAdjusted)
-        stateRow("홑받침 전용 경계", board.codaBoundaries.isNotEmpty())
-        if (board.codaBoundaries.isNotEmpty()) {
-            text(values, board.codaBoundaries.joinToString(" · ") { "${it.donor} → ${it.target} ${it.percent}%" },
-                14, R.color.settings_secondary).setPadding(dp(12), 0, dp(12), dp(8))
-        }
         stateRow("긋기 각도", prefs.contains(manualAngleKey(displayScope, hand)) || prefs.contains(review.angleKey) ||
             review.keyAngles.isNotEmpty() || (isCurrent && prefs.anglePreset() == AnglePreset.CUSTOM))
-        stateRow("긋기 길이", prefs.contains(manualLengthKey(displayScope, hand)) || prefs.contains(review.lengthKey) ||
-            review.keyLengths.isNotEmpty(), " · ${review.currentLength}dp")
+        fun description(value: String) {
+            text(values, value, 14, R.color.settings_secondary).setPadding(dp(16), 0, dp(16), dp(8))
+        }
+        val codaOn = prefs.codaEnabled(review.scope)
+        toggle(values, "홑받침 전용 경계 사용", codaOn) {
+            prefs.edit().putBoolean("codaEnabled.${review.scope}", it).apply()
+            render()
+        }
+        description(when {
+            !codaOn -> "홑받침에도 일반 키 경계를 사용해요."
+            board.codaBoundaries.isEmpty() -> "이 배치에 적용할 홑받침 경계가 없어요. 문장 측정에서 검증되면 사용해요."
+            else -> board.codaBoundaries.joinToString(" · ") { "${it.donor} → ${it.target} ${it.percent}%" }
+        })
+        val lengthOn = prefs.lengthEnabled(review.scope)
+        toggle(values, "긋기 길이 보정 사용", lengthOn) {
+            prefs.edit().putBoolean("lengthEnabled.${review.scope}", it).apply()
+            render()
+        }
+        description(when {
+            !review.hasSavedLength -> "저장한 길이가 없어 기본 길이 ${review.currentLength}dp를 사용해요."
+            !lengthOn -> "기본 길이 ${review.currentLength}dp · 저장한 보정은 다시 켜면 적용돼요."
+            prefs.contains(manualLengthKey(displayScope, hand)) -> "수동 길이 ${review.currentLength}dp"
+            review.keyLengths.isNotEmpty() -> "공통 ${review.currentLength}dp · 키별 길이 ${review.keyLengths.joinToString(" ")}"
+            else -> "저장한 길이 ${review.currentLength}dp"
+        })
         val daily = dailySource()
         val suggestions = if (daily) 0 else review.recommendationCount
         val recommendation = settingGroup(page)
@@ -879,8 +898,9 @@ class SettingsActivity : KeyboardSettingsScreen() {
         }
         review.proposedLength?.let {
             val manual = manualLengthKey(review.profile, review.hand)
-            names.addAll(listOf(review.lengthKey, manual))
-            changes.remove(manual).putInt(review.lengthKey, it)
+            val enabledKey = "lengthEnabled.${review.scope}"
+            names.addAll(listOf(review.lengthKey, manual, enabledKey))
+            changes.remove(enabledKey).remove(manual).putInt(review.lengthKey, it)
         }
         review.boundary?.let { names.add(review.touchKey); changes.putString(review.touchKey, it.encode()) }
         review.grid?.let { names.add(review.gridKey); changes.putString(review.gridKey, "${it.x},${it.y}") }
@@ -1165,6 +1185,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
         val values = prefs.all
         return Bundle().apply {
             for (name in names) when (val old = values[name]) {
+                is Boolean -> putBoolean(name, old)
                 is Int -> putInt(name, old)
                 else -> putString(name, old as? String)
             }
@@ -1174,6 +1195,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
     private fun restoreValues(before: Bundle) {
         val changes = prefs.edit()
         for (name in before.keySet()) when (val old = before.get(name)) {
+            is Boolean -> changes.putBoolean(name, old)
             is Int -> changes.putInt(name, old)
             is String -> changes.putString(name, old)
             else -> changes.remove(name)

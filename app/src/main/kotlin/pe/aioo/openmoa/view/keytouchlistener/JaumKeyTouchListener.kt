@@ -13,6 +13,7 @@ import android.view.HapticFeedbackConstants
 import com.google.android.material.color.MaterialColors
 import pe.aioo.openmoa.R
 import pe.aioo.openmoa.config.Config
+import pe.aioo.openmoa.config.firstVowelHaptic
 import pe.aioo.openmoa.config.keyboardPreferences
 import pe.aioo.openmoa.config.keyboardProfile
 import pe.aioo.openmoa.config.keyDistancePx
@@ -127,7 +128,7 @@ class JaumKeyTouchListener(
         }
         if (track(event.x, event.y)) changed = true
         if (changed) gesture?.vowel?.let { vowel ->
-            if (!hadVowel && Config.hapticFeedback) {
+            if (!hadVowel && Config.hapticFeedback && prefs.firstVowelHaptic) {
                 view.performHapticFeedback(HapticFeedbackConstants.SEGMENT_FREQUENT_TICK)
             }
             preview(view, vowel)

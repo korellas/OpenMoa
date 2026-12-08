@@ -480,7 +480,7 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
         vowelKey = vowel.takeIf { adjacent }
         deleteMask = if (adjacent) prefs.getInt(deleteEdgePref, 0) else 0
         val commonRules = if (usingDensity) layers.visible else layers.visible + virtualBoundaries
-        val codaRules = if (enabled) prefs.getStringSet("codaRules.$adaptiveScope", emptySet()).orEmpty()
+        val codaRules = if (prefs.codaEnabled(scope)) prefs.getStringSet("codaRules.$adaptiveScope", emptySet()).orEmpty()
             .mapNotNull(ContactBoundary::decode) else emptyList()
         codaBoundaries = codaRules.filter { rule ->
             supports(rule) && rule.target in pe.aioo.openmoa.hangul.simpleCodas &&

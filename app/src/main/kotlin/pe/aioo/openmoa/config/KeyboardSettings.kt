@@ -18,6 +18,10 @@ internal var SharedPreferences.englishAutoCapitalization: Boolean
     get() = getBoolean("englishAutoCapitalization", false)
     set(value) { edit().putBoolean("englishAutoCapitalization", value).apply() }
 
+internal var SharedPreferences.firstVowelHaptic: Boolean
+    get() = getBoolean("firstVowelHaptic", true)
+    set(value) { edit().putBoolean("firstVowelHaptic", value).apply() }
+
 val Context.keyboardProfile get() = if (resources.configuration.smallestScreenWidthDp >= 600) "wide" else "compact"
 
 internal val holdDelays = listOf(0, 200, 300, 400, 500, 700)
@@ -155,6 +159,11 @@ fun SharedPreferences.swipeAngles(preset: AnglePreset = anglePreset()): SwipeAng
 internal fun manualAngleKey(profile: String, hand: AnglePreset) = "manualAngles.$profile.$hand"
 internal fun manualLengthKey(profile: String, hand: AnglePreset) = "manualLength.$profile.$hand"
 
+internal fun SharedPreferences.codaEnabled(scope: String) =
+    getBoolean("codaEnabled.$scope", getBoolean("adaptiveEnabled.$scope", true))
+
+internal fun SharedPreferences.lengthEnabled(scope: String) = getBoolean("lengthEnabled.$scope", true)
+
 fun SharedPreferences.calibrationHand(): AnglePreset = when (val preset = anglePreset()) {
     AnglePreset.CUSTOM -> AnglePreset.valueOf(getString("customHand", AnglePreset.BOTH.name)!!)
     else -> preset
@@ -168,15 +177,16 @@ fun SharedPreferences.keyAngles(profile: String, key: String, hand: AnglePreset 
 }
 
 fun SharedPreferences.keyDistance(profile: String, key: String, hand: AnglePreset = calibrationHand()) =
-    getInt(manualLengthKey(profile, hand), getInt("distance.$profile.$hand.$key",
-        getInt("distance.$profile.$hand.*", getInt("gestureDistance", 16))))
+    if (lengthEnabled("$profile.$hand")) getInt(manualLengthKey(profile, hand), getInt("distance.$profile.$hand.$key",
+        getInt("distance.$profile.$hand.*", getInt("gestureDistance", 16)))) else 16
 
 internal fun Context.keyDistancePx(profile: String, key: String, hand: AnglePreset): Float {
     val prefs = keyboardPreferences
     val metrics = resources.displayMetrics
     val length = prefs.keyDistance(profile, key, hand)
     val scope = "distance.$profile.$hand"
-    if (prefs.contains(manualLengthKey(profile,hand)) || prefs.contains("$scope.$key") || prefs.contains("$scope.*")) return length * metrics.density
+    if (prefs.lengthEnabled("$profile.$hand") && (prefs.contains(manualLengthKey(profile,hand)) ||
+        prefs.contains("$scope.$key") || prefs.contains("$scope.*"))) return length * metrics.density
     val inches = when (length) {
         10 -> 0.0933f
         16 -> 0.1067f

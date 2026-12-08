@@ -63,7 +63,9 @@ internal class SentenceReview(context: Context, val profile: String, val hand: A
     val lostVowels = paired.count { it.matches && it.shadowVowel != it.intendedVowel }
     val recommendAngle get() = angle != null && lostVowels <= recoveredVowels && (angleFit == null || angleFit.after >= angleFit.before)
     val recommendationCount get() = listOf(recommendAngle, proposedLength != null, boundary != null || grid != null).count { it }
+    val hasSavedLength = prefs.contains(manualLengthKey(profile, hand)) || prefs.contains(lengthKey) ||
+        keyLengths.isNotEmpty() || prefs.contains("gestureDistance")
     val applied = board.board.boundaryAdjusted || board.board.usingDeleteEdge || board.board.codaBoundaries.isNotEmpty() ||
-        (active && prefs.anglePreset() == AnglePreset.CUSTOM) || keyAngles.isNotEmpty() || keyLengths.isNotEmpty() || listOf(angleKey, lengthKey,
-            manualAngleKey(profile, hand), manualLengthKey(profile, hand)).any(prefs::contains)
+        (active && prefs.anglePreset() == AnglePreset.CUSTOM) || keyAngles.isNotEmpty() || prefs.contains(angleKey) ||
+        prefs.contains(manualAngleKey(profile, hand)) || (prefs.lengthEnabled(scope) && hasSavedLength)
 }

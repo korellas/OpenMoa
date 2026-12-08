@@ -569,6 +569,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
             label("추천 판정 길이   $proposed dp", 22f)
             if (proposed != current || hand != prefs.calibrationHand()) action("${hand.label} 선택 및 $consonant 추천 길이 적용" + manualResetLabel(manualLengthKey(keyboardProfile,hand))) {
                 val edit = prefs.edit().remove(manualLengthKey(keyboardProfile,hand)).putInt("distance.$series", proposed)
+                edit.remove("lengthEnabled.$keyboardProfile.$hand")
                 if (hand != prefs.calibrationHand()) edit.putString("anglePreset", hand.name)
                 edit.apply()
                 render()
@@ -1049,12 +1050,13 @@ class PracticeActivity : KeyboardSettingsScreen() {
     private fun updateAdaptive() {
         val board = ContactBoard(this,keyboardProfile,hand, emptyList()).board
         val prefs = keyboardPreferences
-        if (!prefs.getBoolean("adaptiveEnabled.$keyboardProfile.$hand",true)) return
+        val scope = "$keyboardProfile.$hand"
         val key = "adaptiveRules.${board.adaptiveScope}"
         val samples = measurements.contacts(1600).map(board.calibrationLayout::normalize)
         val edit = prefs.edit()
         for ((storage, coda) in listOf(key to false, "codaRules.${board.adaptiveScope}" to true)) {
-            if (board.usingDensity && !coda) continue
+            if (coda && !prefs.codaEnabled(scope)) continue
+            if (!coda && (board.usingDensity || !prefs.getBoolean("adaptiveEnabled.$scope", true))) continue
             val selected = board.adaptive.evaluate(samples, board.layoutId, coda)
                 .filter { it.checked }.map { it.rule.encode() }.toSet()
             if (selected != prefs.getStringSet(storage,emptySet())) edit.putStringSet(storage,selected)
@@ -1063,19 +1065,21 @@ class PracticeActivity : KeyboardSettingsScreen() {
     }
 
     private fun adaptiveReport(board: KeyLayout, contacts: List<KeyContact>) {
-        val enabledKey = "adaptiveEnabled.$keyboardProfile.$hand"
+        val scope = "$keyboardProfile.$hand"
+        val enabledKey = "adaptiveEnabled.$scope"
         val enabled = keyboardPreferences.getBoolean(enabledKey,true)
         if (reportDetails) page.addView(Switch(this).apply {
             minimumHeight = dp(48)
-            text = "문장 측정으로 익힌 자동 경계 사용 · ${hand.label}"
+            text = "문장 측정으로 익힌 일반 키 경계 사용 · ${hand.label}"
             isChecked = enabled
             setOnCheckedChangeListener { _, on ->
-                keyboardPreferences.edit().putBoolean(enabledKey,on).apply()
+                keyboardPreferences.edit().putBoolean("codaEnabled.$scope", keyboardPreferences.codaEnabled(scope))
+                    .putBoolean(enabledKey,on).apply()
                 if (on) updateAdaptive()
                 render()
             }
         })
-        if (reportDetails) label("켜면 문장을 넘길 때 검증된 키 경계와 홑받침 보정을 적용합니다. 끄면 두 보정의 사용을 멈춥니다." +
+        if (reportDetails) label("켜면 문장을 넘길 때 검증된 일반 키 경계를 적용합니다. 홑받침 전용 경계는 ‘보정과 통계’에서 선택합니다." +
             if (board.usingDensity) " 직접 적용한 타점 지도는 계속 사용합니다." else "", 14f)
         val pending = if (enabled) "검증 대기" else "꺼짐"
         val visible = board.layers.visible.joinToString(" · ") { "${it.donor}→${it.target}" }
@@ -1087,7 +1091,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
         if (!board.usingDensity && (reportDetails || hitAreas.isNotEmpty())) label("키별 입력 경계   ${hitAreas.ifEmpty { pending }}", 15f)
         val codaEvidence = board.adaptive.evaluate(contacts, board.layoutId, coda = true)
         val codaState = board.codaBoundaries.joinToString(" · ") { "${it.donor}→${it.target} ${it.percent}%" }
-        if (reportDetails || codaState.isNotEmpty()) label("홑받침 탭 보정   ${codaState.ifEmpty { pending }}", 15f)
+        if (reportDetails || codaState.isNotEmpty()) label("홑받침 탭 보정   ${codaState.ifEmpty { if (keyboardPreferences.codaEnabled(scope)) "검증 대기" else "꺼짐" }}", 15f)
         val codaTaps = contacts.filter { it.plainCodaTap && it.physical?.layout == board.layoutId }
         if (reportDetails) label("이번 배치의 홑받침 탭 ${codaTaps.size}회 · 목표 키 밖 ${codaTaps.count { it.physical?.key != it.intended }}회", 14f)
         val stats = pe.aioo.openmoa.stats.InputStatistics(this)
@@ -1620,7 +1624,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
             prefs.edit().remove(angleKey).remove("$angleKey.applied").remove("$angleKey.previous").remove("$angleKey.previousHand").apply()
             render()
         }
-        label("공통 긋기 길이 · ${currentLength} dp · " + (if (lengthOverride) "수동" else if (prefs.contains(lengthKey)) "측정값" else "기본 설정") +
+        label("공통 긋기 길이 · ${currentLength} dp · " + (if (!prefs.lengthEnabled(scope)) "길이 보정 꺼짐" else if (lengthOverride) "수동" else if (prefs.contains(lengthKey)) "측정값" else "기본 설정") +
             (proposedLength?.let { " → 추천 ${it} dp" } ?: " 유지"), 15f)
         action(if (reportDetails) "타점 지도 닫기" else "타점 지도 보기") {
             reportDetails = !reportDetails
@@ -1670,13 +1674,13 @@ class PracticeActivity : KeyboardSettingsScreen() {
         }
         if (!angleOverride && keyAngles.isNotEmpty()) label("개별 각도 설정 우선 · ${keyAngles.joinToString(" ")}", 14f)
         if (reportDetails) label("받침 탭 ${analysis.taps.size}회, 모음 긋기 ${analysis.swipes.size}회", 14f)
-        if (!lengthOverride && keyLengths.isNotEmpty()) label("개별 길이 설정 우선 · ${keyLengths.joinToString(" ")}", 14f)
+        if (prefs.lengthEnabled(scope) && !lengthOverride && keyLengths.isNotEmpty()) label("개별 길이 설정 우선 · ${keyLengths.joinToString(" ")}", 14f)
         if (proposedLength != null || boundary != null || grid != null) {
             val names = listOfNotNull(proposedLength?.let { "길이" }, boundary?.let { "터치 경계" }, grid?.let { "격자" })
             action("${hand.label}에 적용 · ${names.joinToString(" · ")}" + if (proposedLength != null) manualResetLabel(manualLengthKey(keyboardProfile,hand)) else "") {
                 val edit = prefs.edit()
                 if (!active) edit.putString("anglePreset", hand.name)
-                proposedLength?.let { edit.remove(manualLengthKey(keyboardProfile,hand)).putInt(lengthKey, it) }
+                proposedLength?.let { edit.remove("lengthEnabled.$scope").remove(manualLengthKey(keyboardProfile,hand)).putInt(lengthKey, it) }
                 grid?.let { edit.putString(gridKey, "${it.x},${it.y}") }
                 boundary?.let { edit.putString(touchKey, it.encode()) }
                 edit.apply()
@@ -1687,17 +1691,16 @@ class PracticeActivity : KeyboardSettingsScreen() {
         if (!active && (hasTouch || prefs.contains(angleKey) || prefs.contains(lengthKey) || keyAngles.isNotEmpty() || keyLengths.isNotEmpty()))
             action("${hand.label} 보정으로 전환") { prefs.edit().putString("anglePreset", hand.name).apply(); render() }
         val sentenceKeys = listOf(angleKey, lengthKey, touchKey, gridKey, board.board.densityPref)
-        val sentenceRules = prefs.getBoolean("adaptiveEnabled.$scope", true) &&
-            listOf("adaptiveRules", "codaRules").any {
-                !prefs.getStringSet("$it.${board.board.adaptiveScope}", emptySet()).isNullOrEmpty()
-            }
+        val sentenceRules = (prefs.getBoolean("adaptiveEnabled.$scope", true) &&
+            !prefs.getStringSet("adaptiveRules.${board.board.adaptiveScope}", emptySet()).isNullOrEmpty()) ||
+            (prefs.codaEnabled(scope) && !prefs.getStringSet("codaRules.${board.board.adaptiveScope}", emptySet()).isNullOrEmpty())
         if (sentenceKeys.any(prefs::contains) || sentenceRules) {
             label("공통 문장 보정을 해제해도 측정 기록은 남아요.", 14f)
             action("적용한 공통 보정 해제…") {
                 confirmReset("이 손의 문장 측정으로 적용한 공통 각도·길이·격자·타점 지도와 경계를 해제합니다. 지우기 보정은 검증한 지도에서 사용할 수 있습니다.", "보정 해제") {
                     val edit = prefs.edit()
                     sentenceKeys.forEach(edit::remove)
-                    if (sentenceRules) edit.putBoolean("adaptiveEnabled.$scope",false)
+                    if (sentenceRules) edit.putBoolean("adaptiveEnabled.$scope",false).putBoolean("codaEnabled.$scope",false)
                     edit.apply()
                     render()
                 }

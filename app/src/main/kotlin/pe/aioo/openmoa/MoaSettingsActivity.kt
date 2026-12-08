@@ -88,7 +88,7 @@ class MoaSettingsActivity : KeyboardSettingsScreen() {
             else -> "손 기본값"
         }
         val angleSource = source(manualAngle,"calibrated",prefs.anglePreset() == AnglePreset.CUSTOM)
-        val lengthSource = source(manualLength,"distance",prefs.contains("gestureDistance"))
+        val lengthSource = if (prefs.lengthEnabled(scope)) source(manualLength,"distance",prefs.contains("gestureDistance")) else "길이 보정 꺼짐"
         val length = keyDistanceDp(profile,"*",hand).roundToInt()
         column.addView(TextView(this).apply {
             text = "공통 각도 · $angleSource\n공통 길이 · $length dp ($lengthSource)"
@@ -113,7 +113,7 @@ class MoaSettingsActivity : KeyboardSettingsScreen() {
             dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val value = field.text.toString().toIntOrNull()
                 if (value == null || value < 1) field.error = "1 이상의 정수를 입력하세요"
-                else { prefs.edit().putInt(manualLength,value).apply(); dialog.dismiss(); render() }
+                else { prefs.edit().remove("lengthEnabled.$scope").putInt(manualLength,value).apply(); dialog.dismiss(); render() }
             } }
             dialog.show()
         }
