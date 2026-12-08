@@ -685,7 +685,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
         val boards = settingGroup(page)
         settingRow(boards, "한글 자판", "자음·모음 키와 배치") { openEditor("ko") }
         settingRow(boards, "영문 자판", "알파벳·숫자 키와 배치") { openEditor("en") }
-        val numberPositions = listOf(null, BoardPosition.LEFT, BoardPosition.RIGHT)
+        val numberPositions = listOf(null) + dockPositions
         val defaultLabel = if (profile == "wide") "한글 자판 따름" else "전체 폭"
         val labels = numberPositions.map { it?.label ?: defaultLabel }
         val selectedPosition = numberPositions.indexOf(prefs.numberPosition(profile))
@@ -1031,7 +1031,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
                 })
             })
         }
-        boardSlider("자판 전체 너비", "boardWidth", prefs.boardWidth(profile, language, position), 30..100)
+        boardSlider("자판 전체 너비", "boardWidth", boardWidth(profile, language, position), 30..100)
         if (position == BoardPosition.RIGHT || position == BoardPosition.LEFT)
             boardSlider("가장자리 여백", "boardMargin", prefs.boardMargin(profile, language), 0..25)
         if (position == BoardPosition.SPLIT)

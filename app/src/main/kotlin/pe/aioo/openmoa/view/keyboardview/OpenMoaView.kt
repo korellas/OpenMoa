@@ -6,14 +6,9 @@ import android.content.Context
 import android.util.AttributeSet
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
-import android.view.View
 import androidx.constraintlayout.widget.ConstraintLayout
 import pe.aioo.openmoa.R
 import pe.aioo.openmoa.config.Config
-import pe.aioo.openmoa.config.BoardPosition
-import pe.aioo.openmoa.config.boardPosition
-import pe.aioo.openmoa.config.keyboardPreferences
-import pe.aioo.openmoa.config.keyboardProfile
 import pe.aioo.openmoa.view.message.SpecialKey
 import pe.aioo.openmoa.databinding.OpenMoaViewBinding
 import pe.aioo.openmoa.view.keytouchlistener.CrossKeyTouchListener
@@ -47,89 +42,9 @@ class OpenMoaView : ConstraintLayout {
     private var measuringTap = false
     private var touchedMoeum: String? = null
 
-    private val alignments = listOf(BoardPosition.LEFT, BoardPosition.CENTER, BoardPosition.RIGHT)
-    private var positionBar: android.widget.LinearLayout? = null
-    private var grip: View? = null
-
-    private fun setPosition(position: BoardPosition) {
-        context.keyboardPreferences.edit().putString("position.wide.ko", position.name).apply()
-        binding.root.requestLayout()
-    }
-
     private fun init() {
         binding = OpenMoaViewBinding.inflate(android.view.LayoutInflater.from(context), this, true)
         setOnTouchListeners()
-        if (context.keyboardProfile != "wide") return
-        val dp = resources.displayMetrics.density
-        val bar = android.widget.LinearLayout(context)
-        for (position in alignments) {
-            val button = android.widget.Button(context, null, android.R.attr.borderlessButtonStyle).apply {
-                text = position.label
-                setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 13f)
-                setPadding(0, 0, 0, 0)
-                setOnClickListener { setPosition(position) }
-            }
-            bar.addView(button, android.widget.LinearLayout.LayoutParams((48*dp).toInt(), (48*dp).toInt()))
-        }
-        positionBar = bar
-        addView(bar, LayoutParams((144*dp).toInt(), (48*dp).toInt()))
-        val handle = View(context).apply {
-            contentDescription = "자판 위치 변경"
-            isFocusable = true
-            val color = com.google.android.material.color.MaterialColors.getColor(context, R.attr.keyForegroundMuted, 0xff999999.toInt())
-            background = android.graphics.drawable.InsetDrawable(android.graphics.drawable.GradientDrawable().apply {
-                setColor(color); cornerRadius = 2*dp
-            }, (22*dp).toInt(), 0, (22*dp).toInt(), 0)
-            setOnClickListener {
-                val current = context.keyboardPreferences.boardPosition("wide", "ko")
-                setPosition(alignments[(alignments.indexOf(current) + 1) % alignments.size])
-            }
-            var down = 0f
-            setOnTouchListener { v, event ->
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> down = event.rawX
-                    MotionEvent.ACTION_UP -> {
-                        if (kotlin.math.abs(event.rawX - down) < android.view.ViewConfiguration.get(context).scaledTouchSlop) v.performClick()
-                        else {
-                            val origin = IntArray(2)
-                            this@OpenMoaView.getLocationOnScreen(origin)
-                            val fraction = (event.rawX - origin[0]) / this@OpenMoaView.width
-                            setPosition(if (fraction < .33f) BoardPosition.LEFT else if (fraction > .67f) BoardPosition.RIGHT else BoardPosition.CENTER)
-                        }
-                    }
-                }
-                true
-            }
-        }
-        grip = handle
-        addView(handle, LayoutParams((48*dp).toInt(), (48*dp).toInt()))
-    }
-
-    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        super.onLayout(changed, l, t, r, b)
-        val bar = positionBar ?: return
-        val handle = grip ?: return
-        val board = binding.root
-        val left = board.keys.minOf { it.left }
-        val right = board.keys.maxOf { it.right }
-        val useLeft = left >= width-right
-        val spare = if (useLeft) left else width-right
-        val top = (height - handle.measuredHeight)/2
-        val position = context.keyboardPreferences.boardPosition(board.profile, "ko")
-        val usable = board.profile == "wide" && position in alignments
-        handle.visibility = if (usable && spare >= handle.measuredWidth) VISIBLE else INVISIBLE
-        val handleX = if (useLeft) left-handle.measuredWidth else right
-        handle.layout(handleX, top, handleX+handle.measuredWidth, top+handle.measuredHeight)
-        bar.visibility = if (usable && spare >= bar.measuredWidth + handle.measuredWidth) VISIBLE else INVISIBLE
-        val barX = if (useLeft) (handleX-bar.measuredWidth)/2 else (right+handle.measuredWidth+width-bar.measuredWidth)/2
-        bar.layout(barX,top,barX+bar.measuredWidth,top+bar.measuredHeight)
-        for (i in alignments.indices) {
-            val option = bar.getChildAt(i) as android.widget.Button
-            option.isSelected = alignments[i] == position
-            option.stateDescription = if (option.isSelected) "선택됨" else null
-            option.setTextColor(com.google.android.material.color.MaterialColors.getColor(context,
-                if (option.isSelected) R.attr.keyForegroundLocked else R.attr.keyForeground, option.currentTextColor))
-        }
     }
 
     @SuppressLint("ClickableViewAccessibility")

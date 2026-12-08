@@ -32,12 +32,8 @@ abstract class NumberPadLayout(context: Context, attrs: AttributeSet?, defStyle:
         val alignment = position
         if ((profile == "wide" || numberPosition != null) && MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) {
             val available = MeasureSpec.getSize(widthMeasureSpec)
-            val widthPercent = when {
-                numberPosition == null -> null
-                profile == "wide" -> 54
-                else -> 88
-            }
-            val span = context.boardSpanPx(available, profile, "ko", alignment, widthPercent)
+            val widthPercent = if (numberPosition != null && profile != "wide") 88 else null
+            val span = context.boardSpanPx(available, profile, "ko", alignment, widthPercent, MeasureSpec.getSize(heightMeasureSpec))
             val margin = prefs.boardMarginPx(available, span, profile, "ko")
             params.width = span
             params.gravity = when (alignment) {

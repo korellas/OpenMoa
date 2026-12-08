@@ -141,8 +141,10 @@ class KeyboardLayoutTest {
                     View.MeasureSpec.makeMeasureSpec(650, View.MeasureSpec.EXACTLY))
                 board.layout(0, 0, 2448, 650)
                 if (layout == R.layout.open_moa_view) {
-                    assertTrue(board.keys.minOf { it.left } in 1280..1330)
-                    assertTrue(board.keys.maxOf { it.right } in 2300..2340)
+                    val left = board.keys.minOf { it.left }
+                    val right = board.keys.maxOf { it.right }
+                    assertEquals(1.62, (right - left).toDouble() / board.height, .03)
+                    assertTrue(left > board.width - right)
                 } else {
                     val left = board.findViewById<View>(R.id.spaceKey)
                     val right = board.findViewById<View>(R.id.splitSpaceKey)
@@ -154,8 +156,7 @@ class KeyboardLayoutTest {
                     val six = board.findViewById<View>(R.id.sixKey)
                     val numberGap = six.left - five.right
                     if (ctx.originalBoardProportions) {
-                        assertTrue(spaceGap in 415..445)
-                        assertTrue(numberGap in 565..595)
+                        assertTrue(spaceGap > 0 && numberGap > spaceGap)
                     } else {
                         assertTrue(spaceGap > 0 && numberGap > spaceGap)
                         assertTrue(kotlin.math.abs(five.width - six.width) <= 1)

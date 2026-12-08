@@ -276,14 +276,19 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
         val language = geometryLanguage
         val position = prefs.boardPosition(profile, language)
         val density = resources.displayMetrics.density
-        val span = context.boardSpanPx(width, profile, language, position)
+        val span = context.boardSpanPx(width, profile, language, position, height = height)
         val margin = prefs.boardMarginPx(width, span, profile, language)
         val origin = when (position) {
             BoardPosition.LEFT -> margin
             BoardPosition.RIGHT -> width - span - margin
             else -> (width - span) / 2
         }
-        val gap = span * prefs.splitGap(profile, language) / 100
+        // On rotation, the extra distance between the two hands belongs in the gap.
+        val reference = if (profile == "wide" && position == BoardPosition.SPLIT)
+            minOf(width, keyboardFrame?.referenceWidth ?: width) else width
+        val baseSpan = if (reference == width) span else context.boardSpanPx(reference, profile, language, position, height = height)
+        val baseGap = baseSpan * prefs.splitGap(profile, language) / 100
+        val gap = span - baseSpan + baseGap
         val half = (span - gap) / 2
         val extraSpace = findViewById<EditableKey>(R.id.splitSpaceKey)
         val splitEnglish = language == "en" && position == BoardPosition.SPLIT
@@ -324,7 +329,7 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
             else listOf(row)
             // The staggered QWERTY rows extend half a key toward the hinge on each side.
             val stagger = if (!quarterGrid && splitEnglish && (row.first().id == R.id.aKey || row.first().geometryId == R.id.shiftKey || splitSpaceRow))
-                minOf(gap / 3, half / 10) else 0
+                minOf(baseGap / 3, half / 10) else 0
             for ((side, group) in halves.withIndex()) {
                 val split = halves.size == 2
                 val unit = (span - gap) / 45f
@@ -394,7 +399,7 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
         // Use manual layout parameters so the scaled settings preview shares the IME profile.
         val signature = buildList {
             if (!original || prefs.contains("heightDp.$profile")) add(prefs.getInt("heightDp.$profile", 280))
-            add(position.ordinal); add(prefs.boardWidth(profile,language,position)); add(prefs.boardMargin(profile,language))
+            add(position.ordinal); add(context.boardWidth(profile,language,position,width,height)); add(prefs.boardMargin(profile,language))
             add(prefs.splitGap(profile,language)); add(resources.configuration.orientation)
             add(prefs.getString("touchGrid.$scope",null).hashCode()); add(prefs.getString("touchBoundary.$scope",null).hashCode())
             // Old normalized samples used the visibly resized rectangles.

@@ -9,6 +9,8 @@ import com.google.android.material.color.DynamicColors
 import pe.aioo.openmoa.R
 import pe.aioo.openmoa.view.message.SpecialKey
 
+import kotlin.math.roundToInt
+
 private var bundledFont: android.graphics.Typeface? = null
 val Context.keyTypeface: android.graphics.Typeface
     get() = bundledFont ?: android.graphics.Typeface.createFromAsset(assets, "fonts/noto_sans_kr_medium.ttf").also { bundledFont = it }
@@ -85,25 +87,29 @@ fun SharedPreferences.boardPosition(profile: String, language: String): BoardPos
     return BoardPosition.valueOf(getString("position.$profile.$language", old)!!)
 }
 
-fun SharedPreferences.boardWidth(profile: String, language: String, position: BoardPosition): Int {
-    val aligned = position == BoardPosition.LEFT || position == BoardPosition.RIGHT || position == BoardPosition.CENTER
+internal val dockPositions = listOf(BoardPosition.LEFT, BoardPosition.CENTER, BoardPosition.RIGHT)
+
+fun Context.boardWidth(profile: String, language: String, position: BoardPosition,
+                       referenceWidth: Int = (resources.configuration.smallestScreenWidthDp * resources.displayMetrics.density).toInt(),
+                       boardHeight: Int = keyboardHeightPx(profile)): Int {
+    val aligned = position in dockPositions
     val initial = when {
-        profile == "wide" && aligned -> 42
-        profile == "wide" && position == BoardPosition.SPLIT -> 88
+        profile == "wide" && aligned -> {
+            // The cover keyboard is about 1.62 times as wide as it is tall.
+            val width = referenceWidth.coerceAtLeast(1)
+            val gripSpace = 96 * resources.displayMetrics.density
+            (100 * minOf(boardHeight * 1.62f, width - gripSpace) / width).roundToInt()
+        }
         aligned -> 68
         else -> 100
     }
-    return getInt("boardWidth.$profile.$language", initial).coerceIn(30, 100)
+    return keyboardPreferences.getInt("boardWidth.$profile.$language", initial).coerceIn(30, 100)
 }
 
 internal fun Context.boardSpanPx(width: Int, profile: String, language: String, position: BoardPosition,
-                                 numberPadPercent: Int? = null): Int {
-    val prefs = keyboardPreferences
-    val percent = numberPadPercent ?: prefs.boardWidth(profile, language, position)
-    val span = width * percent / 100
-    if (profile != "wide" || (numberPadPercent == null && prefs.contains("boardWidth.$profile.$language"))) return span
-    val minimum = kotlin.math.round(360 * resources.displayMetrics.density).toInt()
-    return span.coerceIn(minOf(width, minimum), width)
+                                 numberPadPercent: Int? = null, height: Int = keyboardHeightPx(profile)): Int {
+    val percent = numberPadPercent ?: boardWidth(profile, language, position, width, height)
+    return width * percent / 100
 }
 
 fun SharedPreferences.boardMargin(profile: String, language: String) =

@@ -197,6 +197,87 @@ class KeyboardFeedbackTest {
         }
     }
 
+    @Test fun unfoldedFrameMovesTheActiveBoardAndKeepsEnglishHalvesAtTheEdges() {
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        instrument.runOnMainSync {
+            val target = instrument.targetContext
+            val wide = Configuration(target.resources.configuration).apply {
+                densityDpi = 160
+                smallestScreenWidthDp = 640
+                screenWidthDp = 960
+                screenHeightDp = 640
+            }
+            val ctx = keyboardContext(target.createConfigurationContext(wide))
+            val prefs = ctx.keyboardPreferences
+            val before = prefs.all
+            val settings = listOf("position.wide.ko", "position.wide.en", "numberPosition.wide", "boardWidth.wide.ko")
+            val frame = KeyboardFrameLayout(ctx)
+            fun layout(width: Int = 960) {
+                frame.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY))
+                frame.layout(0, 0, width, 320)
+            }
+            fun arrow(direction: String) = frame.allViews.single { it.contentDescription == "자판 ${direction}으로 이동" }
+            fun touch(action: Int, x: Float, y: Float) {
+                val now = SystemClock.uptimeMillis()
+                val event = MotionEvent.obtain(now, now, action, x, y, 0)
+                try { frame.dispatchTouchEvent(event) } finally { event.recycle() }
+            }
+            try {
+                prefs.edit().putString(settings[0], "CENTER").putString(settings[1], "SPLIT")
+                    .remove(settings[2]).remove(settings[3]).apply()
+                for (pad in listOf(OpenMoaView(ctx), NumberView(ctx), PhoneView(ctx))) {
+                    frame.setKeyboardView(pad)
+                    layout()
+                    val left = arrow("왼쪽")
+                    val right = arrow("오른쪽")
+                    assertEquals(View.VISIBLE, left.visibility)
+                    assertEquals(View.VISIBLE, right.visibility)
+                    val x = right.x + right.width / 2
+                    val y = right.y + right.height / 2
+                    touch(MotionEvent.ACTION_DOWN, x, y)
+                    touch(MotionEvent.ACTION_MOVE, x + 80, y)
+                    val slot = frame.findViewById<View>(R.id.keyboardLayout)
+                    assertTrue(slot.translationX in 1f..79f)
+                    touch(MotionEvent.ACTION_UP, x + 190, y)
+                    layout()
+                    val setting = if (pad is OpenMoaView) settings[0] else settings[2]
+                    assertEquals("RIGHT", prefs.getString(setting, null))
+                    assertTrue(slot.translationX < 0f)
+                    prefs.edit().putString(setting, "CENTER").apply()
+                }
+                frame.setKeyboardView(QuertyView(ctx))
+                layout()
+                val keys = frame.findViewById<pe.aioo.openmoa.view.KeyLayout>(R.id.constraintLayout)
+                val visible = keys.keys.filter { it.visibility == View.VISIBLE }
+                assertEquals(0, visible.minOf { it.left })
+                assertEquals(frame.width, visible.maxOf { it.right })
+                assertEquals(View.INVISIBLE, arrow("오른쪽").visibility)
+
+                // A wide custom board still has room for both actions in the center.
+                prefs.edit().putInt(settings[3], 95).apply()
+                val pad = NumberView(ctx)
+                frame.setKeyboardView(pad)
+                layout(640)
+                for (button in listOf(arrow("왼쪽"), arrow("오른쪽"))) {
+                    assertEquals(View.VISIBLE, button.visibility)
+                    assertTrue(button.y + button.height <= frame.findViewById<View>(R.id.keyboardLayout).top)
+                }
+                arrow("왼쪽").performClick()
+                assertEquals("LEFT", prefs.getString(settings[2], null))
+                assertEquals("CENTER", prefs.getString(settings[0], null))
+            } finally {
+                prefs.edit().apply {
+                    for (key in settings) when (val old = before[key]) {
+                        is Int -> putInt(key, old)
+                        is String -> putString(key, old)
+                        else -> remove(key)
+                    }
+                }.apply()
+            }
+        }
+    }
+
     @Test fun numberPadPlacementAndDigitWidthsOnBothScreens() {
         val instrument = InstrumentationRegistry.getInstrumentation()
         instrument.runOnMainSync {
