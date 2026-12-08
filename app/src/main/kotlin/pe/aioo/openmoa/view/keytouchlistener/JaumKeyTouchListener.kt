@@ -9,8 +9,10 @@ import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
 import android.os.SystemClock
+import android.view.HapticFeedbackConstants
 import com.google.android.material.color.MaterialColors
 import pe.aioo.openmoa.R
+import pe.aioo.openmoa.config.Config
 import pe.aioo.openmoa.config.keyboardPreferences
 import pe.aioo.openmoa.config.keyboardProfile
 import pe.aioo.openmoa.config.keyDistancePx
@@ -118,12 +120,18 @@ class JaumKeyTouchListener(
     }
 
     private fun trackEvent(view: View, event: MotionEvent) {
+        val hadVowel = gesture?.vowel != null
         var changed = false
         for (i in 0 until event.historySize) {
             if (track(event.getHistoricalX(i), event.getHistoricalY(i))) changed = true
         }
         if (track(event.x, event.y)) changed = true
-        if (changed) gesture?.vowel?.let { preview(view, it) }
+        if (changed) gesture?.vowel?.let { vowel ->
+            if (!hadVowel && Config.hapticFeedback) {
+                view.performHapticFeedback(HapticFeedbackConstants.SEGMENT_FREQUENT_TICK)
+            }
+            preview(view, vowel)
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
