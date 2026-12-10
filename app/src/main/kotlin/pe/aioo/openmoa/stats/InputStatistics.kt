@@ -6,6 +6,18 @@ import android.view.inputmethod.EditorInfo
 import pe.aioo.openmoa.hangul.SwipeDirection
 import kotlin.math.abs
 
+internal fun EditorInfo.isPrivateInput(): Boolean {
+    if (imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0) return true
+    val variation = inputType and InputType.TYPE_MASK_VARIATION
+    return when (inputType and InputType.TYPE_MASK_CLASS) {
+        InputType.TYPE_CLASS_TEXT -> variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+            variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+            variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+        InputType.TYPE_CLASS_NUMBER -> variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        else -> false
+    }
+}
+
 // Only this single previous gesture survives until a correction, unrelated input or session change.
 data class KeyStroke(
     val key: String, val profile: String, val edge: String?, val boundary: String?,
@@ -214,12 +226,9 @@ class InputStatistics internal constructor(private val counts: android.content.S
             return (y * TOUCH_GRID).toInt() * TOUCH_GRID + (x * TOUCH_GRID).toInt()
         }
         fun allowed(info: EditorInfo?): Boolean {
-            if (info == null || info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0) return false
-            val variation = info.inputType and InputType.TYPE_MASK_VARIATION
+            if (info == null || info.isPrivateInput()) return false
             return when (info.inputType and InputType.TYPE_MASK_CLASS) {
-                InputType.TYPE_CLASS_TEXT -> variation !in listOf(InputType.TYPE_TEXT_VARIATION_PASSWORD,
-                    InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)
-                InputType.TYPE_CLASS_NUMBER -> variation != InputType.TYPE_NUMBER_VARIATION_PASSWORD
+                InputType.TYPE_CLASS_TEXT, InputType.TYPE_CLASS_NUMBER -> true
                 else -> false
             }
         }

@@ -61,23 +61,25 @@ class ClipboardHistory(context: Context) {
 
     private fun entries(): List<JSONObject> {
         val array = JSONArray(store.getString("items","[]"))
-        val cutoff = System.currentTimeMillis() - DAY
         val all = (0 until array.length()).map(array::getJSONObject)
-        val recent = all.filter { (it.optBoolean("pinned") || it.getLong("time") >= cutoff) &&
-            (!it.has("file") || imageFile(it.getString("file")).exists()) }
-        if (all.size != recent.size) save(recent,all)
-        return recent
+        val available = all.filter { !it.has("file") || imageFile(it.getString("file")).exists() }
+        if (available.size != all.size ||
+            (available.size > MAX_ITEMS && available.any { !it.optBoolean("pinned") })) {
+            return save(available, all)
+        }
+        return available
     }
 
-    private fun save(items: List<JSONObject>, old: List<JSONObject>) {
+    private fun save(items: List<JSONObject>, old: List<JSONObject>): List<JSONObject> {
         val (pins, recent) = items.sortedByDescending { it.getLong("time") }.partition { it.optBoolean("pinned") }
-        val retained = pins + recent.take(30)
+        val retained = pins + recent.take((MAX_ITEMS - pins.size).coerceAtLeast(0))
         store.edit().putString("items",JSONArray(retained).toString()).apply()
         val keep = retained.map { it.optString("file") }.toSet()
         for (entry in (old + items).distinct()) if (entry.has("file") && entry.getString("file") !in keep) {
             File(folder,entry.getString("file")).delete()
             File(pinnedImages,entry.getString("file")).delete()
         }
+        return retained
     }
 
     fun list(): List<Clip> = entries().map { entry ->
@@ -129,7 +131,7 @@ class ClipboardHistory(context: Context) {
             store.edit().putLong("seen",stamp).apply()
             return
         }
-        val clip = current()?.takeIf { it.time == stamp && System.currentTimeMillis()-stamp < DAY } ?: return
+        val clip = current()?.takeIf { it.time == stamp } ?: return
         fun add(entry: JSONObject) {
             val old = entries()
             val rest = old.filter { it.getLong("time") != stamp && (clip.text == null || it.optString("text") != clip.text) }
@@ -194,7 +196,7 @@ class ClipboardHistory(context: Context) {
     }
 
     private companion object {
-        const val DAY = 86_400_000L
+        const val MAX_ITEMS = 200
         val io = Executors.newSingleThreadExecutor()
     }
 }

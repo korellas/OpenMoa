@@ -11,6 +11,7 @@ import org.junit.Test
 import pe.aioo.openmoa.config.*
 import pe.aioo.openmoa.stats.DensityMap
 import pe.aioo.openmoa.stats.InputStatistics
+import pe.aioo.openmoa.stats.isPrivateInput
 import pe.aioo.openmoa.view.EditableKey
 import pe.aioo.openmoa.view.KeyLayout
 
@@ -564,13 +565,21 @@ class KeyboardLayoutTest {
         for (variation in listOf(InputType.TYPE_TEXT_VARIATION_PASSWORD,
             InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)) {
             info.inputType = InputType.TYPE_CLASS_TEXT or variation
+            assertTrue(info.isPrivateInput())
             assertFalse(InputStatistics.allowed(info))
         }
         info.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        assertTrue(info.isPrivateInput())
         assertFalse(InputStatistics.allowed(info))
+        for (type in listOf(InputType.TYPE_NULL, InputType.TYPE_CLASS_PHONE, InputType.TYPE_CLASS_DATETIME)) {
+            info.inputType = type
+            assertFalse(info.isPrivateInput())
+            assertFalse(InputStatistics.allowed(info))
+        }
         info.inputType = InputType.TYPE_CLASS_TEXT
         assertTrue(InputStatistics.allowed(info))
         info.imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        assertTrue(info.isPrivateInput())
         assertFalse(InputStatistics.allowed(info))
     }
 }

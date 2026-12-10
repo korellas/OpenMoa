@@ -11,7 +11,7 @@ import org.junit.Test
 import java.io.File
 
 class ClipboardPinTest {
-    @Test fun pinnedImageSurvivesCacheEvictionAndExpiryUntilUnpinned() {
+    @Test fun oldImageSurvivesCacheEvictionAndUnpinning() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = app.getSharedPreferences("clipboard_history", Context.MODE_PRIVATE)
         val previous = prefs.getString("items", null)
@@ -38,10 +38,31 @@ class ClipboardPinTest {
             assertTrue(clip.pinned)
             app.contentResolver.openInputStream(clip.image!!)!!.use { assertArrayEquals(payload, it.readBytes()) }
             pin(clip.time, false)
-            assertTrue(history.list().isEmpty())
+            val unpinned = history.list().single()
+            assertEquals(false, unpinned.pinned)
+            app.contentResolver.openInputStream(unpinned.image!!)!!.use { assertArrayEquals(payload, it.readBytes()) }
+            history.remove(unpinned.time)
         } finally {
             prefs.edit().putString("items", previous).commit()
             image.delete()
+        }
+    }
+
+    @Test fun retentionCountsPinsAndKeepsTheNewestUnpinnedItemsAcrossRestarts() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = app.getSharedPreferences("clipboard_history", Context.MODE_PRIVATE)
+        val previous = prefs.getString("items", null)
+        val items = JSONArray()
+        for (time in 1L..201L) {
+            items.put(JSONObject().put("time", time).put("text", "clip-$time").put("pinned", time == 1L))
+        }
+        try {
+            prefs.edit().putString("items", items.toString()).commit()
+            val expected = listOf(1L) + (201L downTo 3L)
+            assertEquals(expected, ClipboardHistory(app).list().map { it.time })
+            assertEquals(expected, ClipboardHistory(app).list().map { it.time })
+        } finally {
+            prefs.edit().putString("items", previous).commit()
         }
     }
 }

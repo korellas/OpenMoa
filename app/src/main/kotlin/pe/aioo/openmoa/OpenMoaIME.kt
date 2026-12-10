@@ -40,6 +40,7 @@ import pe.aioo.openmoa.config.keyboardContext
 import pe.aioo.openmoa.config.keyboardPreferences
 import com.google.android.material.color.MaterialColors
 import pe.aioo.openmoa.stats.InputStatistics
+import pe.aioo.openmoa.stats.isPrivateInput
 import pe.aioo.openmoa.config.keyboardProfile
 import pe.aioo.openmoa.config.Config
 import pe.aioo.openmoa.databinding.OpenMoaImeBinding
@@ -85,8 +86,8 @@ class OpenMoaIME : InputMethodService() {
     }
 
     private fun captureClipboard() {
-        val info = currentInputEditorInfo ?: return
-        clipboardHistory.capture(InputStatistics.allowed(info)) { insertPanel?.refreshClips() }
+        val privateInput = currentInputStarted && currentInputEditorInfo?.isPrivateInput() == true
+        clipboardHistory.capture(allow = !privateInput) { insertPanel?.refreshClips() }
     }
 
     private fun otpRemaining(clip: ClipboardHistory.Clip?) =

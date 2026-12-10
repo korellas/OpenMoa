@@ -195,11 +195,17 @@ class InsertPanel(
         }
         if (clips.isEmpty()) return message("복사한 내용이 여기 보여요. 기록하기는 설정에서 켤 수 있어요.")
         tiles(clips.mapIndexed { i, clip ->
-            val label = clip.text ?: "복사한 사진 ${i + 1}"
-            Tile(if (clip.pinned) "고정 · $label" else label, clip.image, pinned = clip.pinned, tap = { view ->
+            val savedClip = clip !== current || clip in saved
+            val preview = clip.text ?: "복사한 사진 ${i + 1}"
+            val label = when {
+                !savedClip -> "미저장 · $preview"
+                clip.pinned -> "고정 · $preview"
+                else -> preview
+            }
+            Tile(label, clip.image, pinned = clip.pinned, tap = { view ->
                 if (clip.image != null && clip.mime != null) deliver(view, clip.image, clip.mime, live?.image?.takeIf { clip === current })
                 else clip.text?.let(insert)
-            }, hold = if (clip !in saved) null else { view ->
+            }, hold = if (!savedClip) null else { view ->
                 choices(view, listOf((if (clip.pinned) "고정 해제" else "고정") to {
                     history.setPinned(clip.time, !clip.pinned) { changed ->
                         if (isAttachedToWindow) {
