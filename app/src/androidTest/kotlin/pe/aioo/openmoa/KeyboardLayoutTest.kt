@@ -487,24 +487,54 @@ class KeyboardLayoutTest {
             }
             val before = openBoard()
             val pref = "touchBoundary.${before.profile}.${before.inputHand}"
+            val debugPref = DEBUG_BOUNDARY_FEEDBACK
+            val previousDebug = ctx.keyboardPreferences.all[debugPref] as? Boolean
             try {
-                ctx.keyboardPreferences.edit().putString(pref,"ㄴ|ㅈ|TOP|15").apply()
+                ctx.keyboardPreferences.edit().putString(pref,"ㄴ|ㅈ|TOP|15").putBoolean(debugPref,false).apply()
                 val board = openBoard()
                 assertEquals(rectangles(before),rectangles(board))
                 val n = board.keys.single { it.defaultLabel == "ㄴ" }
                 val x = n.left + n.width / 2f
                 val observed = mutableListOf<String>()
                 board.practiceStroke = { key, _, _, _ -> observed.add(key); true }
-                for (depth in listOf(.10f,.25f)) {
+                val pixel = android.graphics.Bitmap.createBitmap(1,1,android.graphics.Bitmap.Config.ARGB_8888)
+                val canvas = android.graphics.Canvas(pixel)
+                fun backgroundPixel(): Int {
+                    pixel.eraseColor(android.graphics.Color.TRANSPARENT)
+                    board.draw(canvas)
+                    return pixel.getPixel(0,0)
+                }
+                val normal = backgroundPixel()
+                for ((debug, depth) in listOf(false to .10f, true to .10f, true to .25f)) {
+                    ctx.keyboardPreferences.edit().putBoolean(debugPref,debug).apply()
                     val time = android.os.SystemClock.uptimeMillis()
                     for (action in listOf(android.view.MotionEvent.ACTION_DOWN,android.view.MotionEvent.ACTION_UP)) {
                         val event = android.view.MotionEvent.obtain(time,time + action,action,x,n.top + n.height * depth,0)
                         board.dispatchTouchEvent(event)
                         event.recycle()
+                        if (action == android.view.MotionEvent.ACTION_DOWN) {
+                            val color = backgroundPixel()
+                            if (debug && depth < .15f) {
+                                assertNotEquals(normal,color)
+                                assertTrue(android.graphics.Color.red(color) > android.graphics.Color.green(color))
+                            } else assertEquals(normal,color)
+                        }
                     }
                 }
-                assertEquals(listOf("ㅈ","ㄴ"),observed)
-            } finally { ctx.keyboardPreferences.edit().remove(pref).apply() }
+                assertEquals(listOf("ㅈ","ㅈ","ㄴ"),observed)
+                val time = android.os.SystemClock.uptimeMillis()
+                for ((action, depth) in listOf(android.view.MotionEvent.ACTION_DOWN to .5f,
+                    android.view.MotionEvent.ACTION_MOVE to -.1f, android.view.MotionEvent.ACTION_CANCEL to -.1f)) {
+                    val event = android.view.MotionEvent.obtain(time,time,action,x,n.top + n.height * depth,0)
+                    board.dispatchTouchEvent(event)
+                    event.recycle()
+                    assertEquals(normal,backgroundPixel())
+                }
+            } finally {
+                val edit = ctx.keyboardPreferences.edit().remove(pref)
+                if (previousDebug == null) edit.remove(debugPref) else edit.putBoolean(debugPref,previousDebug)
+                edit.apply()
+            }
         }
     }
 

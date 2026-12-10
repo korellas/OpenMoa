@@ -142,6 +142,7 @@ class OpenMoaView : ConstraintLayout {
                                 x >= it.left && x < it.right && y >= it.top && y < it.bottom
                             }
                         if (key != null && (key === binding.iKey || key === binding.euKey || key === binding.araeaKey) && !key.hasAssignment) {
+                            if (ev.action == MotionEvent.ACTION_DOWN) board.showBoundaryFeedback(key, x, y)
                             if (ev.action == MotionEvent.ACTION_DOWN && board.sentenceReceiver() != null)
                                 board.onSentenceDown?.invoke(board,x,y)
                             val vowel = key.defaultLabel

@@ -856,6 +856,9 @@ class SettingsActivity : KeyboardSettingsScreen() {
             }
         }
         settingRow(page, "타점 지도 보기", "${hand.label} · ${profileName(displayScope)}") { mapOpen = true; render() }
+        toggle(page, "경계 보정 시 빨간 표시", prefs.getBoolean(DEBUG_BOUNDARY_FEEDBACK, false)) {
+            prefs.edit().putBoolean(DEBUG_BOUNDARY_FEEDBACK, it).apply()
+        }
         if (displayScope == keyboardProfile) settingRow(page, "측정 결과와 보정 조정") { openResults() }
         toggle(page, "평소 입력 기록하기", prefs.getBoolean("statistics", false)) {
             prefs.edit().putBoolean("statistics", it).apply()

@@ -16,6 +16,7 @@ val Context.keyTypeface: android.graphics.Typeface
     get() = bundledFont ?: android.graphics.Typeface.createFromAsset(assets, "fonts/noto_sans_kr_medium.ttf").also { bundledFont = it }
 
 val Context.keyboardPreferences get() = getSharedPreferences("keyboard", Context.MODE_PRIVATE)
+internal const val DEBUG_BOUNDARY_FEEDBACK = "debugBoundaryFeedback"
 internal var SharedPreferences.englishAutoCapitalization: Boolean
     get() = getBoolean("englishAutoCapitalization", false)
     set(value) { edit().putBoolean("englishAutoCapitalization", value).apply() }

@@ -1,6 +1,8 @@
 package pe.aioo.openmoa.view
 
 import android.content.Context
+import android.graphics.Canvas
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.MotionEvent
 import androidx.constraintlayout.widget.ConstraintLayout
@@ -95,6 +97,30 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
     private var virtualStream = false
     private val owners = mutableMapOf<Int, EditableKey>()
     private val pressedAt = mutableMapOf<Int, Long>()
+    private var correctionFlashUntil = 0L
+
+    internal fun showBoundaryFeedback(target: EditableKey, x: Float, y: Float) {
+        if (!context.keyboardPreferences.getBoolean(DEBUG_BOUNDARY_FEEDBACK, false)) return
+        val visible = keys.firstOrNull { it.visibility == VISIBLE &&
+            x >= it.left && x < it.right && y >= it.top && y < it.bottom }
+        if (visible != null && visible !== target) {
+            correctionFlashUntil = SystemClock.uptimeMillis() + 180L
+            invalidate()
+        } else if (correctionFlashUntil != 0L) {
+            correctionFlashUntil = 0L
+            invalidate()
+        }
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        if (correctionFlashUntil == 0L) return
+        val remaining = correctionFlashUntil - SystemClock.uptimeMillis()
+        if (remaining > 0L) {
+            canvas.drawColor(0x66ff2020)
+            postInvalidateDelayed(remaining)
+        } else correctionFlashUntil = 0L
+    }
 
     internal fun physical(x: Float, y: Float, prompt: String): PhysicalTouch? {
         val label = adaptive.hit(x,y) ?: return null
@@ -169,6 +195,7 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val target = resolvedKey(event.getX(i),event.getY(i))
                 if (target != null && target !in owners.values) {
+                    showBoundaryFeedback(target, event.getX(i), event.getY(i))
                     val id = event.getPointerId(i)
                     owners[id] = target
                     pressedAt[id] = event.eventTime
