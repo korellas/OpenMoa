@@ -209,3 +209,9 @@ internal fun Context.keyDistancePx(profile: String, key: String, hand: AnglePres
 
 internal fun Context.keyDistanceDp(profile: String, key: String, hand: AnglePreset) =
     keyDistancePx(profile, key, hand) / resources.displayMetrics.density
+
+internal fun Context.keyReturnDistancePx(profile: String, key: String, hand: AnglePreset, outwardPx: Float): Float {
+    val prefs = keyboardPreferences
+    val distance = prefs.getInt("returnDistance.$profile.$hand.$key", prefs.getInt("returnDistance.$profile.$hand.*", 0))
+    return if (distance > 0 && prefs.lengthEnabled("$profile.$hand")) distance * resources.displayMetrics.density else outwardPx
+}

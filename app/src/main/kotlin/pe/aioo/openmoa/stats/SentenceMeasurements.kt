@@ -3,6 +3,7 @@ package pe.aioo.openmoa.stats
 import android.content.SharedPreferences
 import org.json.JSONArray
 import pe.aioo.openmoa.hangul.SentenceStroke
+import pe.aioo.openmoa.hangul.ReturnSample
 
 internal enum class TouchRole { ONSET, SIMPLE_CODA, COMPOUND_CODA }
 
@@ -80,6 +81,7 @@ internal class SentenceMeasurements(private val prefs: SharedPreferences, scope:
     fun add(stroke: SentenceStroke) {
         val record = JSONArray().put(stroke.target?.toString().orEmpty()).put(stroke.key)
             .put(stroke.vowel.orEmpty()).put(JSONArray(stroke.angles)).put(stroke.distance.toDouble()).put(stroke.retried).put(stroke.expectedTap).put(stroke.contactIndex).put(stroke.expectedCoda).put(stroke.appliedCoda).put(stroke.promptedDirection?.name).put(stroke.shadowVowel)
+        stroke.returnSample?.let { record.put(JSONArray().put(it.intended).put(it.distanceDp.toDouble())) }
         append("", record)
     }
 
@@ -107,7 +109,8 @@ internal class SentenceMeasurements(private val prefs: SharedPreferences, scope:
             List(angles.length()) { angles.getDouble(it) }, row.getDouble(4).toFloat(), row.optBoolean(5),
             if (row.isNull(6)) null else row.getBoolean(6), if (row.isNull(7)) null else row.getInt(7),
             if (row.isNull(8)) null else row.getString(8), if (row.isNull(9)) null else row.getString(9),
-            pe.aioo.openmoa.hangul.SwipeDirection.entries.find { it.name == row.optString(10) }, if (row.isNull(11)) null else row.getString(11))
+            pe.aioo.openmoa.hangul.SwipeDirection.entries.find { it.name == row.optString(10) }, if (row.isNull(11)) null else row.getString(11),
+            row.optJSONArray(12)?.let { ReturnSample(it.getBoolean(0), it.getDouble(1).toFloat()) })
     }
 
     fun clear() {

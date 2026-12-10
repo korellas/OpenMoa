@@ -4,6 +4,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MoeumGestureProcessorTest {
+    @Test fun reversalUsesItsOwnDistanceOnlyAfterAnOutgoingLeg() {
+        val gesture = MoeumGestureProcessor(0f, 0f, SwipeAngles.twoHand(), 16f, 24f)
+        gesture.update(0f, -17f)
+        gesture.update(17f, -17f)
+        gesture.update(40f, -17f)
+        gesture.update(16f, -17f)
+        assertEquals("ㅘ", gesture.vowel)
+        gesture.update(15f, -17f)
+        assertEquals("ㅙ", gesture.vowel)
+
+        val shortReturn = MoeumGestureProcessor(0f, 0f, SwipeAngles.twoHand(), 20f, 10f)
+        shortReturn.update(11f, 0f)
+        assertNull(shortReturn.vowel)
+        shortReturn.update(30f, 0f)
+        shortReturn.update(19f, 0f)
+        assertEquals("ㅐ", shortReturn.vowel)
+    }
+
     private fun stroke(vararg points: Pair<Int, Int>): MoeumGestureProcessor {
         val processor = MoeumGestureProcessor(0f, 0f, SwipeAngles.twoHand(), 16f)
         points.forEach { (x, y) -> processor.update(x.toFloat(), y.toFloat()) }

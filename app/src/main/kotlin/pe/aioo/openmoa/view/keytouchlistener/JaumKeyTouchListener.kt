@@ -17,6 +17,7 @@ import pe.aioo.openmoa.config.firstVowelHaptic
 import pe.aioo.openmoa.config.keyboardPreferences
 import pe.aioo.openmoa.config.keyboardProfile
 import pe.aioo.openmoa.config.keyDistancePx
+import pe.aioo.openmoa.config.keyReturnDistancePx
 import pe.aioo.openmoa.config.keyAngles
 import pe.aioo.openmoa.hangul.SwipeAngles
 import pe.aioo.openmoa.stats.SentenceMeasurements
@@ -28,6 +29,7 @@ import android.view.View
 import pe.aioo.openmoa.view.keyboardFrame
 import pe.aioo.openmoa.view.sendKeyMessage
 import pe.aioo.openmoa.hangul.MoeumGestureProcessor
+import pe.aioo.openmoa.hangul.SentenceGestureTrace
 import pe.aioo.openmoa.view.message.StringKeyMessage
 import kotlin.math.*
 
@@ -38,6 +40,7 @@ class JaumKeyTouchListener(
 ) : BaseKeyTouchListener(context) {
 
     private var gesture: MoeumGestureProcessor? = null
+    private var sentenceTrace: SentenceGestureTrace? = null
 
     private val samples by lazy { context.getSharedPreferences("practice_samples", Context.MODE_PRIVATE) }
     private var cachedBaseline: String? = null
@@ -56,6 +59,7 @@ class JaumKeyTouchListener(
     private val prefs = context.keyboardPreferences
     private var angles = prefs.keyAngles(context.keyboardProfile, key)
     private var threshold = 0f
+    private var returnThreshold = 0f
 
     private var trace: SwipeTrail? = null
     private var startX = 0f
@@ -97,11 +101,12 @@ class JaumKeyTouchListener(
         }
         val candidate = candidateAngles ?: return null
         if (candidate.directions.indices.all { candidate.end(it) == angles.end(it) && candidate.split(it) == angles.split(it) }) return null
-        return MoeumGestureProcessor(down.x, down.y, candidate, threshold)
+        return MoeumGestureProcessor(down.x, down.y, candidate, threshold, returnThreshold)
     }
 
     private fun track(currentX: Float, currentY: Float): Boolean {
         val processor = gesture ?: return false
+        sentenceTrace?.add(currentX, currentY)
         shadow?.update(currentX, currentY)
         val degree = processor.update(currentX, currentY) ?: return false
         if (processor.steps == 1) {
@@ -144,9 +149,12 @@ class JaumKeyTouchListener(
                 val hand = (view as EditableKey).inputHand
                 angles = prefs.keyAngles(view.boardProfile, key, hand)
                 threshold = view.context.keyDistancePx(view.boardProfile, key, hand)
-                gesture = MoeumGestureProcessor(motionEvent.x, motionEvent.y, angles, threshold)
+                returnThreshold = view.context.keyReturnDistancePx(view.boardProfile, key, hand, threshold)
+                gesture = MoeumGestureProcessor(motionEvent.x, motionEvent.y, angles, threshold, returnThreshold)
                 tracking = collectStatistics()
                 sentenceAngles = if ((view as EditableKey).sentenceReceiver != null) mutableListOf() else null
+                sentenceTrace = sentenceAngles?.let { SentenceGestureTrace(startX, startY, angles, threshold, returnThreshold,
+                    view.resources.displayMetrics.density) }
                 shadowScope = "${view.boardProfile}.$hand"
                 shadow = if (tracking || sentenceAngles != null) shadowGesture(shadowScope, motionEvent) else null
                 firstAngle = null
@@ -164,6 +172,7 @@ class JaumKeyTouchListener(
                 traceMove(view, motionEvent)
             }
             MotionEvent.ACTION_CANCEL -> {
+                sentenceTrace = null
                 sentenceAngles = null
                 view.keyboardFrame?.keyPreview?.cancel(view)
                 trace?.stop()
@@ -185,8 +194,9 @@ class JaumKeyTouchListener(
                 val prediction = shadow?.vowel.orEmpty()
                 val compared = shadow != null && (vowel != null || prediction.isNotEmpty())
                 shadow = null
-                sentenceAngles?.let { editable.sentenceReceiver?.invoke(key, it, vowel, editable.reachDp, codaCandidate, prediction.takeIf { compared }) }
+                sentenceAngles?.let { editable.sentenceReceiver?.invoke(key, it, vowel, editable.reachDp, codaCandidate, prediction.takeIf { compared }, sentenceTrace) }
                 sentenceAngles = null
+                sentenceTrace = null
                 if (editable.practiceStroke(key, firstAngle, vowel))
                     return super.onTouch(view, motionEvent)
                 val stroke = if (tracking && collectStatistics()) {
@@ -195,7 +205,7 @@ class JaumKeyTouchListener(
                         view.top + view.height / 2, view.width, view.height, motionEvent.eventTime, editable.layoutScope, vowel,
                         shadowScope.takeIf { compared }, prediction != vowel.orEmpty(),
                         editable.distributionScope, firstAngle, editable.reachDp,
-                        completed?.lastAcceptedAngle, completed?.lastAcceptedDistance?.div(threshold), plainTap,
+                        completed?.lastAcceptedAngle, completed?.lastDistanceOverThreshold, plainTap,
                         if (plainTap) editable.tapCell() else null)
                 } else null
                 view.sendKeyMessage(StringKeyMessage(key, stroke, codaCandidate = codaCandidate))

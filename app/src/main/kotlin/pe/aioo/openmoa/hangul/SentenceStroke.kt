@@ -3,6 +3,29 @@ package pe.aioo.openmoa.hangul
 import com.github.kimkevin.hangulparser.HangulParser
 import kotlin.math.cos
 
+internal data class ReturnSample(val intended: Boolean, val distanceDp: Float)
+
+/** Retained only until release, when the editor can align the touch with the prompt. */
+internal class SentenceGestureTrace(private val startX: Float, private val startY: Float,
+    private val angles: SwipeAngles, private val threshold: Float, private val returnThreshold: Float,
+    private val density: Float) {
+    private val points = mutableListOf<Pair<Float, Float>>()
+
+    fun add(x: Float, y: Float) { points.add(x to y) }
+
+    fun sample(targetVowel: String): ReturnSample? {
+        fun replay(entry: Boolean): ReturnSample? {
+            val probe = MoeumGestureProcessor(startX, startY, angles, threshold, returnThreshold, targetVowel, entry)
+            for ((x, y) in points) probe.update(x, y)
+            return probe.returnSample(density)
+        }
+        // A gesture can both enter the target on a return and drift back after reaching it.
+        val release = replay(false)
+        if (release != null && release.distanceDp > 0f) return release
+        return replay(true) ?: release
+    }
+}
+
 internal data class SentenceStroke(
     val target: Char?,
     val key: String,
@@ -16,6 +39,7 @@ internal data class SentenceStroke(
     val appliedCoda: String? = null,
     val promptedDirection: SwipeDirection? = null,
     val shadowVowel: String? = null, // Empty for a candidate tap, null when no comparison ran.
+    val returnSample: ReturnSample? = null,
 ) {
     private val jamo = target?.let { HangulParser.disassemble(it) }
     val intendedVowel = jamo?.get(1)
@@ -108,4 +132,4 @@ internal data class SentenceStroke(
     }
 }
 
-internal typealias SentenceStrokeReceiver = (String, List<Double>, String?, Float, String?, String?) -> Unit
+internal typealias SentenceStrokeReceiver = (String, List<Double>, String?, Float, String?, String?, SentenceGestureTrace?) -> Unit

@@ -4,9 +4,13 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal class SentenceCalibration(strokes: List<SentenceStroke>,
-    useAngle: (String) -> Boolean = { true }, useLength: (String) -> Boolean = { true }) {
+    useAngle: (String) -> Boolean = { true }, useLength: (String) -> Boolean = { true },
+    useReturn: (String) -> Boolean = { true }) {
     val taps = strokes.filter { it.expectedTap == true && useLength(it.key) }.map { it.distance }
     val swipes = strokes.filter { it.expectedTap == false && useLength(it.key) }.map { it.distance }
+    private val returns = strokes.filter { it.sameKey && it.expectedTap == false && useReturn(it.key) }.mapNotNull { it.returnSample }
+    val drifts = returns.filterNot { it.intended }.map { it.distanceDp }
+    val deliberateReturns = returns.filter { it.intended }.map { it.distanceDp }
     private val prompted = strokes.filter { useAngle(it.key) && it.promptedDirection != null && it.sameKey && it.angles.size == 1 }
         .groupBy({ it.promptedDirection!! }, { it.angles.single() })
     private val releases = strokes.filter { useAngle(it.key) && it.promptedDirection == null }.map { s ->
@@ -54,12 +58,14 @@ internal class SentenceCalibration(strokes: List<SentenceStroke>,
         return Fit(model, score(current), score(proposal), observations.size, lost, lowerMargin(proposal) - lowerMargin(current))
     }
 
-    fun length(): Int? {
-        if (taps.size < 8 || swipes.size < 8) return null
-        val tap = taps.take(taps.size * 3 / 4).max()
-        val swipe = swipes.take(swipes.size * 3 / 4).min()
-        val value = separatingDistance(tap, swipe) ?: return null
-        return value.takeIf { taps.drop(taps.size * 3 / 4).all { v -> v <= it } &&
-            swipes.drop(swipes.size * 3 / 4).all { v -> v > it } }
+    fun length() = validatedDistance(taps, swipes)
+    fun returnLength() = validatedDistance(drifts, deliberateReturns)
+
+    private fun validatedDistance(short: List<Float>, long: List<Float>): Int? {
+        if (short.size < LengthCalibration.ROUNDS || long.size < LengthCalibration.ROUNDS) return null
+        val a = short.size * 3 / 4
+        val b = long.size * 3 / 4
+        val value = separatingDistance(short.take(a).max(), long.take(b).min()) ?: return null
+        return value.takeIf { short.drop(a).all { v -> v <= it } && long.drop(b).all { v -> v > it } }
     }
 }

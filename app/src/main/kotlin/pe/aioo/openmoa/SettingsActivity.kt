@@ -819,6 +819,8 @@ class SettingsActivity : KeyboardSettingsScreen() {
             review.keyLengths.isNotEmpty() -> "공통 ${review.currentLength}dp · 키별 길이 ${review.keyLengths.joinToString(" ")}"
             else -> "저장한 길이 ${review.currentLength}dp"
         })
+        if (review.keyReturnLengths.isNotEmpty()) description("키별 되돌림 길이 · ${review.keyReturnLengths.toList().joinToString(" ")}")
+        if (lengthOn && prefs.contains(review.returnLengthKey)) description("공통 되돌림 길이 · ${review.currentReturn}dp")
         val daily = dailySource()
         val suggestions = if (daily) 0 else review.recommendationCount
         val recommendation = settingGroup(page)
@@ -826,12 +828,14 @@ class SettingsActivity : KeyboardSettingsScreen() {
             recommendation.setPadding(dp(16), dp(12), dp(16), dp(12))
             recommendation.background = surface(getColor(R.color.settings_surface), accent)
             val targets = listOfNotNull("긋기 각도".takeIf { review.recommendAngle },
-                "키 경계".takeIf { review.grid != null || review.boundary != null }, "긋기 길이".takeIf { review.proposedLength != null })
+                "키 경계".takeIf { review.grid != null || review.boundary != null }, "긋기 길이".takeIf { review.proposedLength != null },
+                "되돌림 길이".takeIf { review.proposedReturn != null })
             heading(recommendation, "추천 · ${targets.joinToString(", ")}")
             text(recommendation, "적용 전", 13, R.color.settings_accent)
             text(recommendation, "측정한 획 ${review.data.size}회와 타점 ${review.contacts.size}개를 기준으로 계산했어요.", 15)
             review.boundary?.let { text(recommendation, "${it.donor} 쪽으로 ${it.target}의 판정 범위를 ${it.percent}% 넓혀요.", 15) }
             review.proposedLength?.let { text(recommendation, "긋기 길이  ${review.currentLength}dp → ${it}dp", 15) }
+            review.proposedReturn?.let { text(recommendation, "되돌림 길이  ${review.currentReturn}dp → ${it}dp", 15) }
             if (review.paired.isNotEmpty()) text(recommendation,
                 "후속 모음 ${review.paired.size}회 · 바로잡히는 오타 ${review.recoveredVowels}회 · 새로 생기는 오타 ${review.lostVowels}회", 15)
             if (isCurrent) {
@@ -911,6 +915,11 @@ class SettingsActivity : KeyboardSettingsScreen() {
             changes.remove(enabledKey).remove(manual).putInt(review.lengthKey, it)
         }
         review.boundary?.let { names.add(review.touchKey); changes.putString(review.touchKey, it.encode()) }
+        review.proposedReturn?.let {
+            val enabled = "lengthEnabled.${review.scope}"
+            names.addAll(listOf(review.returnLengthKey, enabled))
+            changes.remove(enabled).putInt(review.returnLengthKey, it)
+        }
         review.grid?.let { names.add(review.gridKey); changes.putString(review.gridKey, "${it.x},${it.y}") }
         if (names.isEmpty()) return
         calibrationUndo = snapshot(names)

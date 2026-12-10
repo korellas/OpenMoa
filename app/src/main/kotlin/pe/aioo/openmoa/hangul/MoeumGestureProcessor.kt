@@ -8,6 +8,9 @@ internal class MoeumGestureProcessor(
     startX: Float, startY: Float,
     private val angles: SwipeAngles,
     private val threshold: Float,
+    private val returnThreshold: Float = threshold,
+    private val measurementTarget: String? = null,
+    private val measureEntry: Boolean = false,
 ) {
     private val originX = startX.toInt()
     private val originY = startY.toInt()
@@ -20,10 +23,31 @@ internal class MoeumGestureProcessor(
         private set
     var lastAcceptedAngle = 0.0
         private set
-    var lastAcceptedDistance = 0f
+    var lastDistanceOverThreshold = 0f
         private set
     var longest = 0f
         private set
+    private var longestReturn = 0f
+
+    private fun isReturn(sector: Int): Boolean {
+        val gap = abs(sector - lastSector)
+        return steps > 0 && minOf(gap, 16 - gap) >= 6
+    }
+
+    private fun continuation(sector: Int): VowelNode? {
+        val bit = 1 shl sector
+        val current = state
+        return if (current == null || current.restart and bit != 0) firstVowels[sector]
+            else current.next.firstOrNull { (mask, _) -> mask and bit != 0 }?.second
+    }
+
+    fun returnSample(density: Float): ReturnSample? {
+        val target = measurementTarget ?: return null
+        if (measureEntry) return if (longestReturn > 0f) ReturnSample(true, longestReturn / density) else null
+        if (vowel != target) return null
+        val canLeave = firstVowels.indices.any { isReturn(it) && continuation(it)?.let { next -> next.vowel != vowel } == true }
+        return if (canLeave) ReturnSample(false, longestReturn / density) else null
+    }
 
     /** Returns the accepted leg's angle in screen coordinates (right = zero). */
     fun update(x: Float, y: Float): Double? {
@@ -41,22 +65,30 @@ internal class MoeumGestureProcessor(
             baseY = py
             return null
         }
-        if (distance <= threshold) return null
+        val gap = abs(sector - lastSector)
+        val turn = minOf(gap, 16 - gap)
+        val returning = isReturn(sector)
+        if (returning && measurementTarget != null) {
+            val next = continuation(sector)
+            if (next != null && next.vowel != vowel && (if (measureEntry) next.vowel else vowel) == measurementTarget) {
+                longestReturn = maxOf(longestReturn, distance.toFloat())
+                return null
+            }
+        }
+        val required = if (returning) returnThreshold else threshold
+        if (distance <= required) return null
         baseX = px
         baseY = py
-        val gap = abs(sector - lastSector)
-        if (steps == 1 && minOf(gap, 16 - gap) < 3) {
+        if (steps == 1 && turn < 3) {
             angle = Math.toDegrees(atan2((py - originY).toDouble(), (px - originX).toDouble()))
             sector = angles.sector(angle)
             state = null
             steps = 0
         }
-        val bit = 1 shl sector
-        val current = state
-        val next = if (current == null || current.restart and bit != 0) firstVowels[sector]
-            else current.next.firstOrNull { (mask, _) -> mask and bit != 0 }?.second ?: return null
+        val next = continuation(sector) ?: return null
         lastAcceptedAngle = angle
-        lastAcceptedDistance = distance.toFloat()
+        longestReturn = 0f
+        lastDistanceOverThreshold = distance.toFloat() / required
         state = next
         lastSector = sector
         steps++

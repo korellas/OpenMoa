@@ -38,6 +38,7 @@ import pe.aioo.openmoa.hangul.vowelExercises
 import pe.aioo.openmoa.hangul.SwipeDirection
 import pe.aioo.openmoa.hangul.SwipeAngles
 import pe.aioo.openmoa.hangul.SentenceStrokeReceiver
+import pe.aioo.openmoa.hangul.SentenceGestureTrace
 import pe.aioo.openmoa.hangul.SentenceStroke
 import pe.aioo.openmoa.stats.SentenceMeasurements
 import kotlin.math.*
@@ -299,7 +300,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
         retryIndex = SentenceStroke.targetIndex(promptText, input.text, affected, affected)
     }
 
-    private fun measureSentence(key: String, angles: List<Double>, vowel: String?, distance: Float, appliedCoda: String?, shadowVowel: String?) {
+    private fun measureSentence(key: String, angles: List<Double>, vowel: String?, distance: Float, appliedCoda: String?, shadowVowel: String?, trace: SentenceGestureTrace?) {
         val input = sentenceField() ?: return
         val touch = downContacts.remove(key)?.let { key to it }
         if (touch != null && touch.first == key && input.selectionStart == input.selectionEnd && input.selectionStart in 0..input.length()) {
@@ -318,7 +319,8 @@ class PracticeActivity : KeyboardSettingsScreen() {
             stroke.sameKey -> false
             else -> null
         }
-        if (target != null || expectedTap != null || angles.isNotEmpty()) measurements.add(stroke.copy(expectedTap = expectedTap))
+        val sample = if (stroke.sameKey) stroke.intendedVowel?.let { trace?.sample(it) } else null
+        if (target != null || expectedTap != null || angles.isNotEmpty()) measurements.add(stroke.copy(expectedTap = expectedTap, returnSample = sample))
     }
 
     override fun onPause() { targetTap = null; measuringHand = null; stroke = null; sample = null; contact = null; deleted = null; super.onPause() }
@@ -1626,6 +1628,13 @@ class PracticeActivity : KeyboardSettingsScreen() {
         }
         label("공통 긋기 길이 · ${currentLength} dp · " + (if (!prefs.lengthEnabled(scope)) "길이 보정 꺼짐" else if (lengthOverride) "수동" else if (prefs.contains(lengthKey)) "측정값" else "기본 설정") +
             (proposedLength?.let { " → 추천 ${it} dp" } ?: " 유지"), 15f)
+        label("되돌림 길이 · ${currentReturn} dp" + proposedReturn?.let { " → 추천 ${it} dp" }.orEmpty() +
+            "\n그대로 떼기 ${analysis.drifts.size}회 · 되짚기 ${analysis.deliberateReturns.size}회", 15f)
+        if (reportDetails) {
+            val misses = data.filter { it.sameKey && it.vowel != null && !it.matches }
+                .groupingBy { "${it.intendedVowel} → ${it.vowel}" }.eachCount().entries.sortedByDescending { it.value }
+            if (misses.isNotEmpty()) label("문장 모음 오인식 · " + misses.joinToString(" · ") { "${it.key} ${it.value}회" }, 14f)
+        }
         action(if (reportDetails) "타점 지도 닫기" else "타점 지도 보기") {
             reportDetails = !reportDetails
             render()
@@ -1675,12 +1684,13 @@ class PracticeActivity : KeyboardSettingsScreen() {
         if (!angleOverride && keyAngles.isNotEmpty()) label("개별 각도 설정 우선 · ${keyAngles.joinToString(" ")}", 14f)
         if (reportDetails) label("받침 탭 ${analysis.taps.size}회, 모음 긋기 ${analysis.swipes.size}회", 14f)
         if (prefs.lengthEnabled(scope) && !lengthOverride && keyLengths.isNotEmpty()) label("개별 길이 설정 우선 · ${keyLengths.joinToString(" ")}", 14f)
-        if (proposedLength != null || boundary != null || grid != null) {
-            val names = listOfNotNull(proposedLength?.let { "길이" }, boundary?.let { "터치 경계" }, grid?.let { "격자" })
+        if (proposedLength != null || proposedReturn != null || boundary != null || grid != null) {
+            val names = listOfNotNull(proposedLength?.let { "긋기 길이" }, proposedReturn?.let { "되돌림 길이" }, boundary?.let { "터치 경계" }, grid?.let { "격자" })
             action("${hand.label}에 적용 · ${names.joinToString(" · ")}" + if (proposedLength != null) manualResetLabel(manualLengthKey(keyboardProfile,hand)) else "") {
                 val edit = prefs.edit()
                 if (!active) edit.putString("anglePreset", hand.name)
                 proposedLength?.let { edit.remove("lengthEnabled.$scope").remove(manualLengthKey(keyboardProfile,hand)).putInt(lengthKey, it) }
+                proposedReturn?.let { edit.remove("lengthEnabled.$scope").putInt(returnLengthKey, it) }
                 grid?.let { edit.putString(gridKey, "${it.x},${it.y}") }
                 boundary?.let { edit.putString(touchKey, it.encode()) }
                 edit.apply()
@@ -1690,7 +1700,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
         }
         if (!active && (hasTouch || prefs.contains(angleKey) || prefs.contains(lengthKey) || keyAngles.isNotEmpty() || keyLengths.isNotEmpty()))
             action("${hand.label} 보정으로 전환") { prefs.edit().putString("anglePreset", hand.name).apply(); render() }
-        val sentenceKeys = listOf(angleKey, lengthKey, touchKey, gridKey, board.board.densityPref)
+        val sentenceKeys = listOf(angleKey, lengthKey, returnLengthKey, touchKey, gridKey, board.board.densityPref)
         val sentenceRules = (prefs.getBoolean("adaptiveEnabled.$scope", true) &&
             !prefs.getStringSet("adaptiveRules.${board.board.adaptiveScope}", emptySet()).isNullOrEmpty()) ||
             (prefs.codaEnabled(scope) && !prefs.getStringSet("codaRules.${board.board.adaptiveScope}", emptySet()).isNullOrEmpty())

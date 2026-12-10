@@ -19,12 +19,14 @@ internal class SentenceReview(context: Context, val profile: String, val hand: A
     val scope = "$profile.$hand"
     val angleKey = "calibrated.$scope.*"
     val lengthKey = "distance.$scope.*"
+    val returnLengthKey = "returnDistance.$scope.*"
     val touchKey = "touchBoundary.$scope"
     val board = ContactBoard(context, profile, hand, rawContacts)
     val contacts = board.contacts
     val analysis = SentenceCalibration(data,
         useAngle = { !prefs.contains("calibrated.$scope.$it") },
-        useLength = { !prefs.contains("distance.$scope.$it") })
+        useLength = { !prefs.contains("distance.$scope.$it") },
+        useReturn = { !prefs.contains("returnDistance.$scope.$it") })
     val current = prefs.keyAngles(profile, "*", hand)
     val trial = SentenceMeasurements(context.getSharedPreferences("practice_samples", 0), scope)
     val baseline = current.sectorEdges().joinToString(",")
@@ -53,18 +55,22 @@ internal class SentenceReview(context: Context, val profile: String, val hand: A
     val boundary = recovered?.rule ?: local?.rule
     val active = hand == prefs.calibrationHand()
     val proposedLength = length?.takeIf { it != currentLength }
+    val currentReturn = (context.keyReturnDistancePx(profile, "*", hand, context.keyDistancePx(profile, "*", hand)) /
+        context.resources.displayMetrics.density).roundToInt()
+    val proposedReturn = analysis.returnLength()?.takeIf { !prefs.contains(returnLengthKey) || it != currentReturn }
     val known = contacts.count { it.intended != null }
     val missed = contacts.count { it.intended != null && it.intended != it.key }
     val keyAngles = CONSONANTS.toList().filter { prefs.contains("calibrated.$scope.$it") }
     val keyLengths = CONSONANTS.toList().filter { prefs.contains("distance.$scope.$it") }
+    val keyReturnLengths = CONSONANTS.filter { prefs.contains("returnDistance.$scope.$it") }
     val hasTouch = savedBoundary != null || savedGrid != null || hasAutomatic || board.board.usingDeleteEdge
     val paired = data.drop(trainingCount).filter { it.shadowVowel != null && it.sameKey && it.expectedTap == false }
     val recoveredVowels = paired.count { !it.matches && it.shadowVowel == it.intendedVowel }
     val lostVowels = paired.count { it.matches && it.shadowVowel != it.intendedVowel }
     val recommendAngle get() = angle != null && lostVowels <= recoveredVowels && (angleFit == null || angleFit.after >= angleFit.before)
-    val recommendationCount get() = listOf(recommendAngle, proposedLength != null, boundary != null || grid != null).count { it }
+    val recommendationCount get() = listOf(recommendAngle, proposedLength != null, proposedReturn != null, boundary != null || grid != null).count { it }
     val hasSavedLength = prefs.contains(manualLengthKey(profile, hand)) || prefs.contains(lengthKey) ||
-        keyLengths.isNotEmpty() || prefs.contains("gestureDistance")
+        keyLengths.isNotEmpty() || keyReturnLengths.isNotEmpty() || prefs.contains(returnLengthKey) || prefs.contains("gestureDistance")
     val applied = board.board.boundaryAdjusted || board.board.usingDeleteEdge || board.board.codaBoundaries.isNotEmpty() ||
         (active && prefs.anglePreset() == AnglePreset.CUSTOM) || keyAngles.isNotEmpty() || prefs.contains(angleKey) ||
         prefs.contains(manualAngleKey(profile, hand)) || (prefs.lengthEnabled(scope) && hasSavedLength)

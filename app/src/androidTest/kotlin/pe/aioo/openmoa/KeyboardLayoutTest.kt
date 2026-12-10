@@ -15,6 +15,25 @@ import pe.aioo.openmoa.view.EditableKey
 import pe.aioo.openmoa.view.KeyLayout
 
 class KeyboardLayoutTest {
+    @Test fun returnLengthUsesItsOwnKeyAndRespectsTheLengthCorrectionSwitch() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = ctx.keyboardPreferences
+        val profile = "return-test"
+        val hand = AnglePreset.BOTH
+        val setting = "returnDistance.$profile.$hand.ㅇ"
+        val enabled = "lengthEnabled.$profile.$hand"
+        val outward = 12f * ctx.resources.displayMetrics.density
+        try {
+            prefs.edit().putInt(setting, 21).apply()
+            assertEquals(21f * ctx.resources.displayMetrics.density, ctx.keyReturnDistancePx(profile, "ㅇ", hand, outward), .001f)
+            assertEquals(outward, ctx.keyReturnDistancePx(profile, "ㄱ", hand, outward), .001f)
+            prefs.edit().putBoolean(enabled, false).apply()
+            assertEquals(outward, ctx.keyReturnDistancePx(profile, "ㅇ", hand, outward), .001f)
+        } finally {
+            prefs.edit().remove(setting).remove(enabled).apply()
+        }
+    }
+
     @Test fun scopedManualValuesOverrideAndRestoreMeasuredKeys() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = ctx.keyboardPreferences
@@ -203,7 +222,7 @@ class KeyboardLayoutTest {
             val key = board.findViewById<EditableKey>(R.id.giyeokKey)
             var actual: String? = null
             var candidate: String? = null
-            board.sentenceReceiver = { { _, _, _, _, _, predicted -> candidate = predicted } }
+            board.sentenceReceiver = { { _, _, _, _, _, predicted, _ -> candidate = predicted } }
             board.practiceStroke = { _, _, vowel, _ -> actual = vowel; true }
             fun swipe() {
                 val now = android.os.SystemClock.uptimeMillis()

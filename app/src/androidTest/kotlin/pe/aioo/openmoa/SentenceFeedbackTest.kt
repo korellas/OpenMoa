@@ -126,7 +126,7 @@ class SentenceFeedbackTest {
                 val measurementBoard = ContactBoard(ctx, display, AnglePreset.LEFT, emptyList()).board
                 val tieut = measurementBoard.keys.single { it.defaultLabel == "ㅌ" }
                 PracticeActivity.contact!!.invoke(measurementBoard, tieut.x + tieut.width / 2, tieut.y + 1)
-                PracticeActivity.sample!!.invoke("ㅌ", emptyList(), null, 1f, null, null)
+                PracticeActivity.sample!!.invoke("ㅌ", emptyList(), null, 1f, null, null, null)
                 val wrong = records.contacts().single()
                 assertEquals(TouchRole.SIMPLE_CODA, wrong.role)
                 assertTrue(wrong.plainCodaTap)

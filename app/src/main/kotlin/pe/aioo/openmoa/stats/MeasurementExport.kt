@@ -123,6 +123,8 @@ internal class MeasurementExport(profile: String, hand: AnglePreset, board: KeyL
                 .put("promptedDirection", s.promptedDirection?.name ?: JSONObject.NULL)
                 .put("expectedDirections", JSONArray(s.segmentTargets().map { it?.name ?: JSONObject.NULL }))
                 .put("peakDistanceDp", s.distance.toDouble()).put("retry", s.retried)
+                .put("returnStroke", s.returnSample?.let { JSONObject().put("intended", it.intended)
+                    .put("distanceDp", it.distanceDp.toDouble()) } ?: JSONObject.NULL)
                 .put("appliedCoda", s.appliedCoda ?: JSONObject.NULL)
                 .put("expectedCoda", s.expectedCoda ?: JSONObject.NULL)
                 .put("expectedTap", s.expectedTap ?: JSONObject.NULL))
