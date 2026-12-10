@@ -2,6 +2,7 @@ package pe.aioo.openmoa.view
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.MotionEvent
@@ -98,28 +99,34 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
     private val owners = mutableMapOf<Int, EditableKey>()
     private val pressedAt = mutableMapOf<Int, Long>()
     private var correctionFlashUntil = 0L
+    private var correctionKey: EditableKey? = null
+    private val correctionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xffed3434.toInt() }
 
     internal fun showBoundaryFeedback(target: EditableKey, x: Float, y: Float) {
         if (!context.keyboardPreferences.getBoolean(DEBUG_BOUNDARY_FEEDBACK, false)) return
         val visible = keys.firstOrNull { it.visibility == VISIBLE &&
             x >= it.left && x < it.right && y >= it.top && y < it.bottom }
         if (visible != null && visible !== target) {
-            correctionFlashUntil = SystemClock.uptimeMillis() + 180L
+            correctionKey = target
+            correctionFlashUntil = SystemClock.uptimeMillis() + 320L
             invalidate()
-        } else if (correctionFlashUntil != 0L) {
-            correctionFlashUntil = 0L
+        } else if (correctionKey != null) {
+            correctionKey = null
             invalidate()
         }
     }
 
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
-        if (correctionFlashUntil == 0L) return
+        val key = correctionKey ?: return
         val remaining = correctionFlashUntil - SystemClock.uptimeMillis()
         if (remaining > 0L) {
-            canvas.drawColor(0x66ff2020)
+            val inset = key.width * .12f
+            val radius = key.height * .06f
+            canvas.drawRoundRect(key.left + inset, key.bottom - key.height * .22f,
+                key.right - inset, key.bottom - key.height * .08f, radius, radius, correctionPaint)
             postInvalidateDelayed(remaining)
-        } else correctionFlashUntil = 0L
+        } else correctionKey = null
     }
 
     internal fun physical(x: Float, y: Float, prompt: String): PhysicalTouch? {

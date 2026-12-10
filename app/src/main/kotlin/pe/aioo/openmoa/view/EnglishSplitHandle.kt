@@ -9,6 +9,7 @@ import android.widget.TextView
 import com.google.android.material.color.MaterialColors
 import pe.aioo.openmoa.R
 import pe.aioo.openmoa.config.BoardPosition
+import pe.aioo.openmoa.config.boardWidthKey
 import pe.aioo.openmoa.config.keyboardPreferences
 import kotlin.math.abs
 
@@ -81,8 +82,10 @@ internal class EnglishSplitHandle(context: Context) : TextView(context) {
         val keys = board ?: return
         before = keys.keys.filter { it.visibility == VISIBLE }.associateWith { origin + it.x }
         keys.keys.forEach { it.animate().cancel(); it.translationX = 0f }
-        val target = if (split) BoardPosition.CENTER else BoardPosition.SPLIT
-        context.keyboardPreferences.edit().putString("position.${keys.profile}.en", target.name).apply()
+        val target = if (split) BoardPosition.FULL else BoardPosition.SPLIT
+        val edit = context.keyboardPreferences.edit().putString("position.${keys.profile}.en", target.name)
+        if (split) edit.putInt(boardWidthKey(keys.profile, "en", target), 100)
+        edit.apply()
         keys.requestLayout()
     }
 

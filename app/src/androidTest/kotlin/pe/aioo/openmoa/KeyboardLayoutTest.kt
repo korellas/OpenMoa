@@ -516,14 +516,22 @@ class KeyboardLayoutTest {
                 val x = n.left + n.width / 2f
                 val observed = mutableListOf<String>()
                 board.practiceStroke = { key, _, _, _ -> observed.add(key); true }
-                val pixel = android.graphics.Bitmap.createBitmap(1,1,android.graphics.Bitmap.Config.ARGB_8888)
-                val canvas = android.graphics.Canvas(pixel)
-                fun backgroundPixel(): Int {
-                    pixel.eraseColor(android.graphics.Color.TRANSPARENT)
+                val target = board.keys.single { it.defaultLabel == "ㅈ" }
+                val pixels = android.graphics.Bitmap.createBitmap(board.width, board.height, android.graphics.Bitmap.Config.ARGB_8888)
+                val canvas = android.graphics.Canvas(pixels)
+                fun checkMarker(expected: Boolean) {
+                    pixels.eraseColor(android.graphics.Color.TRANSPARENT)
                     board.draw(canvas)
-                    return pixel.getPixel(0,0)
+                    fun redAt(x: Int, y: Int): Boolean {
+                        val color = pixels.getPixel(x,y)
+                        return android.graphics.Color.red(color) - android.graphics.Color.green(color) > 70
+                    }
+                    val center = target.left + target.width / 2
+                    assertEquals(expected, redAt(center, target.bottom - target.height / 7))
+                    assertFalse(redAt(center, target.top + target.height / 3))
+                    assertFalse(redAt(n.left + n.width / 2, n.bottom - n.height / 7))
+                    assertFalse(redAt(0,0))
                 }
-                val normal = backgroundPixel()
                 for ((debug, depth) in listOf(false to .10f, true to .10f, true to .25f)) {
                     ctx.keyboardPreferences.edit().putBoolean(debugPref,debug).apply()
                     val time = android.os.SystemClock.uptimeMillis()
@@ -531,13 +539,7 @@ class KeyboardLayoutTest {
                         val event = android.view.MotionEvent.obtain(time,time + action,action,x,n.top + n.height * depth,0)
                         board.dispatchTouchEvent(event)
                         event.recycle()
-                        if (action == android.view.MotionEvent.ACTION_DOWN) {
-                            val color = backgroundPixel()
-                            if (debug && depth < .15f) {
-                                assertNotEquals(normal,color)
-                                assertTrue(android.graphics.Color.red(color) > android.graphics.Color.green(color))
-                            } else assertEquals(normal,color)
-                        }
+                        if (action == android.view.MotionEvent.ACTION_DOWN) checkMarker(debug && depth < .15f)
                     }
                 }
                 assertEquals(listOf("ㅈ","ㅈ","ㄴ"),observed)
@@ -547,7 +549,7 @@ class KeyboardLayoutTest {
                     val event = android.view.MotionEvent.obtain(time,time,action,x,n.top + n.height * depth,0)
                     board.dispatchTouchEvent(event)
                     event.recycle()
-                    assertEquals(normal,backgroundPixel())
+                    checkMarker(false)
                 }
             } finally {
                 val edit = ctx.keyboardPreferences.edit().remove(pref)

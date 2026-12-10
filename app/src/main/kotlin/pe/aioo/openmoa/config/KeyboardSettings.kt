@@ -93,6 +93,10 @@ fun SharedPreferences.boardPosition(profile: String, language: String): BoardPos
 
 internal val dockPositions = listOf(BoardPosition.LEFT, BoardPosition.CENTER, BoardPosition.RIGHT)
 
+internal fun boardWidthKey(profile: String, language: String, position: BoardPosition) =
+    if (profile == "wide" && language == "en" && position == BoardPosition.FULL) "boardWidth.wide.en.full"
+    else "boardWidth.$profile.$language"
+
 fun Context.boardWidth(profile: String, language: String, position: BoardPosition,
                        referenceWidth: Int = (resources.configuration.smallestScreenWidthDp * resources.displayMetrics.density).toInt(),
                        boardHeight: Int = keyboardHeightPx(profile)): Int {
@@ -108,7 +112,8 @@ fun Context.boardWidth(profile: String, language: String, position: BoardPositio
         aligned -> 68
         else -> 100
     }
-    return keyboardPreferences.getInt("boardWidth.$profile.$language", initial).coerceIn(30, 100)
+    val stored = keyboardPreferences.getInt("boardWidth.$profile.$language", initial)
+    return keyboardPreferences.getInt(boardWidthKey(profile, language, position), stored).coerceIn(30, 100)
 }
 
 internal fun Context.boardSpanPx(width: Int, profile: String, language: String, position: BoardPosition,

@@ -71,26 +71,37 @@ class WideKeyboardControlsTest {
                 assertEquals(View.VISIBLE, edit.visibility)
                 assertTrue(edit.right < 320 && pad.left > 320 && pad.width >= 48)
 
+                prefs.edit().putInt("boardWidth.wide.en", 78).apply()
                 frame.setKeyboardView(QuertyView(ctx))
                 layout(960)
                 val handle = frame.allViews.single { it.contentDescription == "영문 자판 합치기" }
+                val q = frame.findViewById<View>(R.id.qKey)
+                val splitKeyWidth = q.width
                 drag(handle, 120, MotionEvent.ACTION_CANCEL)
                 assertEquals("SPLIT", prefs.getString(en, null))
                 drag(handle, 160, MotionEvent.ACTION_UP)
                 layout(960)
-                assertEquals("CENTER", prefs.getString(en, null))
+                assertEquals("FULL", prefs.getString(en, null))
+                val board = frame.findViewById<View>(R.id.constraintLayout)
+                assertEquals(960, board.width)
+                assertEquals(0, q.left)
+                assertEquals(board.width, frame.findViewById<View>(R.id.pKey).right)
+                assertEquals(frame.findViewById<View>(R.id.tKey).right, frame.findViewById<View>(R.id.yKey).left)
+                assertTrue(q.width > splitKeyWidth)
                 assertEquals(View.INVISIBLE, frame.findViewById<View>(R.id.splitSpaceKey).visibility)
                 assertEquals("영문 자판 분할", handle.contentDescription)
                 handle.performClick()
                 layout(960)
                 assertEquals("SPLIT", prefs.getString(en, null))
                 assertEquals(View.VISIBLE, frame.findViewById<View>(R.id.splitSpaceKey).visibility)
+                assertEquals(splitKeyWidth, q.width)
                 assertEquals("CENTER", prefs.getString(ko, null))
             } finally {
                 prefs.edit().apply {
-                    for (key in listOf(ko, en, hand)) when (val value = saved[key]) {
+                    for (key in listOf(ko, en, hand, "boardWidth.wide.en", "boardWidth.wide.en.full")) when (val value = saved[key]) {
                         is String -> putString(key, value)
                         is Boolean -> putBoolean(key, value)
+                        is Int -> putInt(key, value)
                         else -> remove(key)
                     }
                 }.apply()

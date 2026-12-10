@@ -1028,7 +1028,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
                 render()
             }
         }
-        fun boardSlider(title: String, name: String, initial: Int, range: IntRange) {
+        fun boardSlider(title: String, key: String, initial: Int, range: IntRange) {
             val label = heading(boardControls, "$title   ${initial}%").apply { textSize = 15f }
             boardControls.addView(SeekBar(this).apply {
                 minimumHeight = dp(48)
@@ -1039,20 +1039,20 @@ class SettingsActivity : KeyboardSettingsScreen() {
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(bar: SeekBar, n: Int, user: Boolean) {
                         if (!user) return
-                        prefs.edit().putInt("$name.$profile.$language", n).apply()
+                        prefs.edit().putInt(key, n).apply()
                         label.text = "$title   ${n}%"
                         preview.requestLayout()
                     }
-                    override fun onStartTrackingTouch(bar: SeekBar) { rememberBoardSetting("$name.$profile.$language") }
+                    override fun onStartTrackingTouch(bar: SeekBar) { rememberBoardSetting(key) }
                     override fun onStopTrackingTouch(bar: SeekBar) {}
                 })
             })
         }
-        boardSlider("자판 전체 너비", "boardWidth", boardWidth(profile, language, position), 30..100)
+        boardSlider("자판 전체 너비", boardWidthKey(profile, language, position), boardWidth(profile, language, position), 30..100)
         if (position == BoardPosition.RIGHT || position == BoardPosition.LEFT)
-            boardSlider("가장자리 여백", "boardMargin", prefs.boardMargin(profile, language), 0..25)
+            boardSlider("가장자리 여백", "boardMargin.$profile.$language", prefs.boardMargin(profile, language), 0..25)
         if (position == BoardPosition.SPLIT)
-            boardSlider("분할 간격", "splitGap", prefs.splitGap(profile, language), 4..42)
+            boardSlider("분할 간격", "splitGap.$profile.$language", prefs.splitGap(profile, language), 4..42)
         val ctx = keyboardContext(this)
         preview = LayoutInflater.from(ctx).inflate(if (language == "ko") R.layout.open_moa_view else R.layout.querty_view, shell, false) as KeyLayout
         preview.profile = profile
