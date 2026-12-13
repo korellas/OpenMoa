@@ -40,7 +40,8 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
     private val punctuationPalette get() = id == R.id.commaQuestionDotExclamationKey && holdLabel == null
     private var holdPopup: HoldPopup? = null
     private var movedAfterHold = false
-    val defaultHold: String?
+    private val defaultHold: String?
+    private val defaultHoldFunction: String?
     private var symbol = when (id) {
         R.id.tildeKey -> R.drawable.ic_copy
         R.id.caretKey -> R.drawable.ic_clipboard
@@ -79,6 +80,7 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
         val values = context.obtainStyledAttributes(attrs, R.styleable.EditableKey)
         alternates = values.getString(R.styleable.EditableKey_holdAlternates).orEmpty()
         defaultHold = values.getString(R.styleable.EditableKey_holdText)
+        defaultHoldFunction = values.getString(R.styleable.EditableKey_holdFunction)
         val function = values.getBoolean(R.styleable.EditableKey_functionKey, false)
         values.recycle()
         val base = MaterialColors.getColor(context, R.attr.keyBackground, 0)
@@ -121,18 +123,11 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
         })
 
     private fun functionFor(press: String): String? {
-        if (board.isSymbolBoard) return if (press == "hold" && id == R.id.hanjaNumberPunctuationKey)
-            SpecialKey.HANJA.name else null
+        val default = if (press == "hold") defaultHoldFunction else null
+        if (board.isSymbolBoard) return default
         val prefix = "$keyId.$press"
         if (prefs.contains("$prefix.text")) return null
-        return prefs.getString("$prefix.function",
-            if (press == "hold") when (id) {
-                R.id.hanjaNumberPunctuationKey -> SpecialKey.HANJA.name
-                R.id.emojiKey, R.id.spaceKey, R.id.splitSpaceKey -> SpecialKey.EMOJI.name
-                R.id.caretKey -> SpecialKey.CLIPBOARD.name
-                R.id.pieupKey -> SpecialKey.IMGBB.name
-                else -> null
-            } else null)
+        return prefs.getString("$prefix.function", default)
     }
 
     fun assignmentLabel(press: String): String? {
@@ -290,7 +285,7 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
     private val longPress = Runnable {
         if (previewsTap) keyboardFrame?.keyPreview?.cancel(this)
         consumedHold = true
-        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        if (prefs.keyboardHaptics) performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
         val palette = punctuationPalette
         val labels = if (palette) listOf(".", "#", "*", "♡", "^", "~", ":", "@", "'", "!", "?", ",")
         else {
@@ -334,7 +329,7 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
                 dragSlop = minOf(ViewConfiguration.get(context).scaledTouchSlop.toFloat(), distance)
                 down = MotionEvent.obtain(event)
                 isPressed = true
-                performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_PRESS)
+                keyPressFeedback()
                 if (holdLabel != null || punctuationPalette) postDelayed(longPress, prefs.holdDelayMs())
             }
             MotionEvent.ACTION_MOVE -> {

@@ -10,6 +10,8 @@ import android.view.MotionEvent
 import android.view.View
 import pe.aioo.openmoa.R
 import pe.aioo.openmoa.config.AnglePreset
+import pe.aioo.openmoa.config.boardPosition
+import pe.aioo.openmoa.config.keyboardPreferences
 import pe.aioo.openmoa.config.keyboardProfile
 import pe.aioo.openmoa.config.originalBoardProportions
 import pe.aioo.openmoa.config.keyboardHeightPx
@@ -40,8 +42,12 @@ internal class ContactBoard(context: Context, profile: String, hand: AnglePreset
         val side = resources.getDimensionPixelSize(if (legacy) R.dimen.keyboard_legacy_padding else R.dimen.keyboard_frame_side)
         val vertical = if (legacy) 0 else resources.getDimensionPixelSize(R.dimen.keyboard_frame_top) +
             resources.getDimensionPixelSize(R.dimen.keyboard_frame_bottom)
-        measureBoard((resources.displayMetrics.widthPixels - 2 * side).coerceAtLeast(1),
-            (context.keyboardHeightPx(board.profile) - vertical).coerceAtLeast(1))
+        val height = context.keyboardHeightPx(board.profile) - vertical
+        val slot = context.keyboardSlot(board.profile, board.geometryLanguage,
+            context.keyboardPreferences.boardPosition(board.profile, board.geometryLanguage),
+            (resources.displayMetrics.widthPixels - 2 * side).coerceAtLeast(1), 2 * side, height)
+        board.referenceWidth = slot.referenceWidth
+        measureBoard(slot.width.coerceAtLeast(1), (height - slot.topMargin).coerceAtLeast(1))
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {

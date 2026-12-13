@@ -9,6 +9,7 @@ import pe.aioo.openmoa.R
 import pe.aioo.openmoa.databinding.ArrowViewBinding
 import pe.aioo.openmoa.view.keytouchlistener.FunctionalKeyTouchListener
 import pe.aioo.openmoa.view.message.SpecialKey
+import pe.aioo.openmoa.view.onKeyClickAndHold
 import pe.aioo.openmoa.view.sendKeyMessage
 import pe.aioo.openmoa.view.keytouchlistener.RepeatKeyTouchListener
 import pe.aioo.openmoa.view.keytouchlistener.SimpleKeyTouchListener
@@ -33,6 +34,7 @@ class ArrowView : ConstraintLayout {
 
     private lateinit var binding: ArrowViewBinding
     private var isSelecting = false
+    internal var canMoveCursor: () -> Boolean = { true }
     private var upKeyListener: RepeatKeyTouchListener? = null
     private var downKeyListener: RepeatKeyTouchListener? = null
     private var leftKeyListener: RepeatKeyTouchListener? = null
@@ -70,7 +72,7 @@ class ArrowView : ConstraintLayout {
             copyKey.setOnTouchListener(
                 SimpleKeyTouchListener(context, SpecialKeyMessage(SpecialKey.COPY))
             )
-            upKeyListener = RepeatKeyTouchListener(context) {
+            upKeyListener = RepeatKeyTouchListener(context, { canMoveCursor() }) {
                 SpecialKeyMessage(
                     if (isSelecting) SpecialKey.SELECT_ARROW_UP else SpecialKey.ARROW_UP
                 )
@@ -92,7 +94,7 @@ class ArrowView : ConstraintLayout {
             selectAllKey.setOnTouchListener(
                 SimpleKeyTouchListener(context, SpecialKeyMessage(SpecialKey.SELECT_ALL))
             )
-            leftKeyListener = RepeatKeyTouchListener(context) {
+            leftKeyListener = RepeatKeyTouchListener(context, { canMoveCursor() }) {
                 SpecialKeyMessage(
                     if (isSelecting) SpecialKey.SELECT_ARROW_LEFT else SpecialKey.ARROW_LEFT
                 )
@@ -104,7 +106,7 @@ class ArrowView : ConstraintLayout {
                     null
                 }
             )
-            rightKeyListener = RepeatKeyTouchListener(context) {
+            rightKeyListener = RepeatKeyTouchListener(context, { canMoveCursor() }) {
                 SpecialKeyMessage(
                     if (isSelecting) SpecialKey.SELECT_ARROW_RIGHT else SpecialKey.ARROW_RIGHT
                 )
@@ -120,7 +122,7 @@ class ArrowView : ConstraintLayout {
             deleteKey.setOnTouchListener(
                 SimpleKeyTouchListener(context, SpecialKeyMessage(SpecialKey.DELETE))
             )
-            downKeyListener = RepeatKeyTouchListener(context) {
+            downKeyListener = RepeatKeyTouchListener(context, { canMoveCursor() }) {
                 SpecialKeyMessage(
                     if (isSelecting) SpecialKey.SELECT_ARROW_DOWN else SpecialKey.ARROW_DOWN
                 )
@@ -137,8 +139,10 @@ class ArrowView : ConstraintLayout {
             )
             hanjaNumberPunctuationKey.apply {
                 contentDescription = "기호 전환, 길게 누르면 한자 변환"
-                setOnClickListener { sendKeyMessage(SpecialKeyMessage(SpecialKey.HANJA_NUMBER_PUNCTUATION)) }
-                setOnLongClickListener { sendKeyMessage(SpecialKeyMessage(SpecialKey.HANJA)); true }
+                onKeyClickAndHold(
+                    click = { sendKeyMessage(SpecialKeyMessage(SpecialKey.HANJA_NUMBER_PUNCTUATION)) },
+                    hold = { sendKeyMessage(SpecialKeyMessage(SpecialKey.HANJA)) }
+                )
             }
             spaceKey.setOnTouchListener(SimpleKeyTouchListener(context, StringKeyMessage(" ")))
             enterKey.setOnTouchListener(

@@ -3,7 +3,6 @@ package pe.aioo.openmoa.view
 import android.content.Context
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -15,6 +14,7 @@ import com.google.android.material.color.MaterialColors
 import pe.aioo.openmoa.R
 import pe.aioo.openmoa.config.BoardPosition
 import pe.aioo.openmoa.config.cursorPadOnLeft
+import pe.aioo.openmoa.config.holdDelayMs
 import pe.aioo.openmoa.config.keyboardPreferences
 import pe.aioo.openmoa.view.message.SpecialKey
 import pe.aioo.openmoa.view.message.SpecialKeyMessage
@@ -63,16 +63,13 @@ internal class CursorTools(context: Context) : FrameLayout(context) {
         visibility = INVISIBLE
         pad.contentDescription = "커서패드"
         pad.setOnClickListener { toggleSelection() }
-        pad.setOnLongClickListener {
+        pad.onKeyLongClick {
             armed = true
             updateLabels()
-            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            true
         }
         pad.setOnTouchListener { _, event -> track(event) }
         select.setOnClickListener { selectOrCopy() }
-        paste.setOnClickListener { action(SpecialKey.PASTE) }
-        paste.setOnLongClickListener { action(SpecialKey.CLIPBOARD); true }
+        paste.onKeyClickAndHold({ action(SpecialKey.PASTE) }, { action(SpecialKey.CLIPBOARD) })
         edit.setOnClickListener {
             popup = PopupMenu(context, edit).apply {
                 menu.add(select.text).setOnMenuItemClickListener { selectOrCopy(); true }
@@ -128,7 +125,8 @@ internal class CursorTools(context: Context) : FrameLayout(context) {
                 moved = false
                 held = false
                 pad.isPressed = true
-                pad.postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
+                pad.keyPressFeedback()
+                pad.postDelayed(hold, context.keyboardPreferences.holdDelayMs())
             }
             MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
                 val slop = ViewConfiguration.get(context).scaledTouchSlop

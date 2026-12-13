@@ -122,7 +122,7 @@ class ClipboardHistory(context: Context) {
         }
     }
 
-    fun capture(allow: Boolean, changed: () -> Unit) {
+    fun capture(allow: Boolean, onImageSaved: () -> Unit) {
         if (!enabled || keyguard.isDeviceLocked) return
         val desc = try { manager.primaryClipDescription } catch (_: SecurityException) { null } ?: return
         val stamp = desc.timestamp
@@ -139,7 +139,6 @@ class ClipboardHistory(context: Context) {
                 entry.put("pinned", true)
             save(rest + entry.put("time", stamp), old)
             store.edit().putLong("seen",maxOf(stamp,store.getLong("seen",0))).apply()
-            changed()
         }
         if (clip.text != null) {
             if (clip.text.length <= 16384) add(JSONObject().put("text",clip.text))
@@ -177,9 +176,10 @@ class ClipboardHistory(context: Context) {
             handler.post {
                 if (pending == stamp) pending = null
                 val target = file ?: return@post
-                if (ok && enabled && store.getLong("cleared",0) == generation)
+                if (ok && enabled && store.getLong("cleared",0) == generation) {
                     add(JSONObject().put("file",target.name).put("mime",clip.mime))
-                else target.delete()
+                    onImageSaved()
+                } else target.delete()
             }
         }
     }

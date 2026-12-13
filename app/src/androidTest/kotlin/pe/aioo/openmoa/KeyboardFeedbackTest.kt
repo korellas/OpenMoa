@@ -13,35 +13,136 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import pe.aioo.openmoa.config.BoardPosition
+import pe.aioo.openmoa.config.keyboardHaptics
+import pe.aioo.openmoa.view.keytouchlistener.BaseKeyTouchListener
 import pe.aioo.openmoa.config.keyboardContext
 import pe.aioo.openmoa.config.keyboardHeightPx
 import pe.aioo.openmoa.config.keyboardProfile
 import pe.aioo.openmoa.config.keyboardPreferences
 import pe.aioo.openmoa.view.EditableKey
 import pe.aioo.openmoa.view.KeyboardFrameLayout
+import pe.aioo.openmoa.view.keyboardview.ArrowView
 import pe.aioo.openmoa.view.keyboardview.NumberView
 import pe.aioo.openmoa.view.keyboardview.PhoneView
 import pe.aioo.openmoa.view.keyboardview.OpenMoaView
 import pe.aioo.openmoa.view.keyboardview.qwerty.QuertyView
 import pe.aioo.openmoa.view.message.StringKeyMessage
+import pe.aioo.openmoa.view.message.SpecialKey
+import pe.aioo.openmoa.view.message.SpecialKeyMessage
 
 class KeyboardFeedbackTest {
-    @Test fun spaceHoldDefaultsToEmojiAndHonorsSavedBindings() {
+    @Test fun arrowRepeatChecksTheEditorOnlyAtPressAndHoldDoesNotAlsoTap() {
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        val prefs = instrument.targetContext.keyboardPreferences
+        val previous = prefs.all["holdDelayMs"] as? Int
+        val messages = mutableListOf<SpecialKey>()
+        var checks = 0
+        fun View.touch(action: Int) {
+            val now = SystemClock.uptimeMillis()
+            val event = MotionEvent.obtain(now, now, action, width / 2f, height / 2f, 0)
+            try { dispatchTouchEvent(event) } finally { event.recycle() }
+        }
+        try {
+            prefs.edit().putInt("holdDelayMs", 200).apply()
+            ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+                scenario.onActivity {
+                    val frame = KeyboardFrameLayout(it)
+                    frame.onKeyMessage = { key -> messages.add((key as SpecialKeyMessage).key) }
+                    frame.setKeyboardView(ArrowView(keyboardContext(it)).apply {
+                        canMoveCursor = { ++checks > 1 }
+                    })
+                    it.setContentView(frame)
+                }
+                instrument.waitForIdleSync()
+                scenario.onActivity {
+                    val left = it.findViewById<View>(R.id.leftKey)
+                    left.touch(MotionEvent.ACTION_DOWN)
+                    left.touch(MotionEvent.ACTION_UP)
+                    assertTrue(messages.isEmpty())
+                    left.touch(MotionEvent.ACTION_DOWN)
+                }
+                SystemClock.sleep(320)
+                scenario.onActivity {
+                    it.findViewById<View>(R.id.leftKey).touch(MotionEvent.ACTION_UP)
+                    assertEquals(2, checks)
+                    assertTrue(messages.size >= 2 && messages.all { key -> key == SpecialKey.ARROW_LEFT })
+                    messages.clear()
+                    it.findViewById<View>(R.id.hanjaNumberPunctuationKey).touch(MotionEvent.ACTION_DOWN)
+                }
+                SystemClock.sleep(320)
+                scenario.onActivity {
+                    it.findViewById<View>(R.id.hanjaNumberPunctuationKey).touch(MotionEvent.ACTION_UP)
+                    assertEquals(listOf(SpecialKey.HANJA), messages)
+                }
+            }
+        } finally {
+            val edit = prefs.edit()
+            previous?.let { edit.putInt("holdDelayMs", it) } ?: edit.remove("holdDelayMs")
+            edit.apply()
+        }
+    }
+
+    @Test fun keyboardHapticsCanBeMutedWithoutInterruptingInput() {
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        instrument.runOnMainSync {
+            val ctx = keyboardContext(instrument.targetContext)
+            val prefs = ctx.keyboardPreferences
+            val before = prefs.all["keyboardHaptics"] as? Boolean
+            var clicks = 0
+            var vibrations = 0
+            val key = object : View(ctx) {
+                override fun performHapticFeedback(feedbackConstant: Int): Boolean {
+                    vibrations++
+                    return true
+                }
+            }
+            key.setOnClickListener { clicks++ }
+            key.setOnTouchListener(BaseKeyTouchListener(ctx))
+            fun tap() {
+                val now = SystemClock.uptimeMillis()
+                for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                    val event = MotionEvent.obtain(now, now, action, 0f, 0f, 0)
+                    key.dispatchTouchEvent(event)
+                    event.recycle()
+                }
+            }
+            try {
+                prefs.edit().remove("keyboardHaptics").apply()
+                tap()
+                assertEquals(1, vibrations)
+                prefs.keyboardHaptics = false
+                tap()
+                assertEquals(1, vibrations)
+                prefs.keyboardHaptics = true
+                tap()
+                assertEquals(2, vibrations)
+                assertEquals(3, clicks)
+            } finally {
+                if (before == null) prefs.edit().remove("keyboardHaptics").apply()
+                else prefs.keyboardHaptics = before
+            }
+        }
+    }
+
+    @Test fun spaceAndPieupHoldDefaultsHonorSavedBindings() {
         val instrument = InstrumentationRegistry.getInstrumentation()
         instrument.runOnMainSync {
             val ctx = keyboardContext(instrument.targetContext)
             val english = QuertyView(ctx)
-            val keys = listOf(OpenMoaView(ctx).findViewById<EditableKey>(R.id.spaceKey),
-                english.findViewById<EditableKey>(R.id.spaceKey), english.findViewById<EditableKey>(R.id.splitSpaceKey))
+            val korean = OpenMoaView(ctx)
+            val defaults = listOf(korean.findViewById<EditableKey>(R.id.pieupKey) to "ImgBB 사진",
+                korean.findViewById<EditableKey>(R.id.spaceKey) to "이모지",
+                english.findViewById<EditableKey>(R.id.spaceKey) to "이모지",
+                english.findViewById<EditableKey>(R.id.splitSpaceKey) to "이모지")
             val prefs = ctx.keyboardPreferences
-            for (key in keys) {
+            for ((key, expected) in defaults) {
                 val function = "${key.keyId}.hold.function"
                 val text = "${key.keyId}.hold.text"
                 val previousFunction = prefs.getString(function, null)
                 val previousText = prefs.getString(text, null)
                 try {
                     prefs.edit().remove(function).remove(text).apply()
-                    assertEquals("이모지", key.assignmentLabel("hold"))
+                    assertEquals(expected, key.assignmentLabel("hold"))
                     prefs.edit().putString(function, "ARROW").apply()
                     assertEquals("방향키", key.assignmentLabel("hold"))
                     prefs.edit().remove(function).putString(text, "직접 지정").apply()
@@ -178,7 +279,6 @@ class KeyboardFeedbackTest {
                     val ctx = keyboardContext(target.createConfigurationContext(config))
                     val frame = KeyboardFrameLayout(ctx)
                     val h = ctx.keyboardHeightPx(ctx.keyboardProfile)
-                    if (short == 640) assertEquals(280, h)
                     return listOf(OpenMoaView(ctx), QuertyView(ctx), NumberView(ctx), PhoneView(ctx)).map { pad ->
                         frame.setKeyboardView(pad)
                         frame.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),

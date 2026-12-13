@@ -21,6 +21,7 @@ internal data class KeyContact(
 internal class SentenceMeasurements(private val prefs: SharedPreferences, scope: String) {
     private val prefix = "sentence.$scope."
     val count get() = prefs.getInt(prefix + "count", 0)
+    val contactCount get() = prefs.getInt(prefix + "touch.count", 0)
     private val batchSize = 32
 
     val shadowEnds get() = prefs.getString(prefix + "shadowAngles", null)

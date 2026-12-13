@@ -2,6 +2,7 @@ package pe.aioo.openmoa
 
 import android.app.AlertDialog
 import android.content.ComponentName
+import android.content.res.ColorStateList
 import android.os.Bundle
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
@@ -15,6 +16,8 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import androidx.core.widget.doAfterTextChanged
+import com.google.android.material.color.MaterialColors
+import pe.aioo.openmoa.view.keyPressFeedback
 import pe.aioo.openmoa.config.*
 import pe.aioo.openmoa.stats.SentenceMeasurements
 import pe.aioo.openmoa.view.ContactBoard
@@ -48,8 +51,8 @@ class SettingsActivity : KeyboardSettingsScreen() {
     private var review: SentenceReview? = null
     private fun currentReview(display: String = keyboardProfile, hand: AnglePreset = prefs.calibrationHand()): SentenceReview {
         review?.takeIf { it.profile == display && it.hand == hand }?.let { return it }
-        val samples = SentenceMeasurements(getSharedPreferences("practice_samples", MODE_PRIVATE), "$display.$hand")
-        return SentenceReview(this, display, hand, samples.read(), samples.contacts()).also { review = it }
+        // Settings only shows applied values and counts. Detailed measurements belong to the report.
+        return SentenceReview(this, display, hand, emptyList(), emptyList()).also { review = it }
     }
     private var ordinarySource: Boolean? = null
     private var setupPanel: LinearLayout? = null
@@ -257,6 +260,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
             setOnClickListener { backToParent() }
         }, dp(48), dp(48))
         heading(bar, title).apply {
+            setTextColor(getColor(R.color.settings_ink))
             textSize = if (title == "한획") 26f else 20f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             isAccessibilityHeading = true
@@ -300,10 +304,12 @@ class SettingsActivity : KeyboardSettingsScreen() {
         }
         if (icon != 0) item.addView(ImageView(this).apply {
             setImageResource(icon)
-            imageTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.settings_ink))
+            imageTintList = ColorStateList.valueOf(getColor(if (active) R.color.settings_surface else R.color.settings_accent))
+            background = surface(getColor(if (active) R.color.settings_accent else R.color.settings_accent_soft))
+            setPadding(dp(7), dp(7), dp(7), dp(7))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(12) })
-        val stacked = (wide && icon != 0) || summary.length > 20 || kind == RowKind.DELETE || resources.configuration.fontScale >= 1.3f ||
+        }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(12) })
+        val stacked = icon != 0 || summary.length > 20 || kind == RowKind.DELETE || resources.configuration.fontScale >= 1.3f ||
             (wide && resources.configuration.screenWidthDp < 760)
         val labels = LinearLayout(this).apply {
             orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
@@ -313,31 +319,29 @@ class SettingsActivity : KeyboardSettingsScreen() {
         text(labels, title, 16, if (kind == RowKind.DELETE) R.color.settings_error else R.color.settings_ink).apply {
             if (!stacked) layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             if (active) typeface = android.graphics.Typeface.DEFAULT_BOLD
+            else if (icon != 0) typeface = android.graphics.Typeface.create("sans-serif-medium", 0)
         }
         if (summary.isNotEmpty()) text(labels, summary, if (kind == RowKind.CHOOSE) 15 else 14,
             if (kind == RowKind.CHOOSE) R.color.settings_accent else R.color.settings_secondary)
-        when (kind) {
-            RowKind.NAVIGATE -> item.addView(ImageView(this).apply {
-                setImageResource(R.drawable.ic_back)
-                rotation = 180f
-                imageTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.settings_secondary))
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, dp(18), dp(18))
-            RowKind.CHOOSE -> text(item, " ⇕", 16, R.color.settings_accent)
-            RowKind.DELETE -> Unit
-        }
+        if (kind != RowKind.DELETE) item.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_back)
+            rotation = if (kind == RowKind.CHOOSE) -90f else 180f
+            imageTintList = ColorStateList.valueOf(getColor(
+                if (kind == RowKind.CHOOSE) R.color.settings_accent else R.color.settings_secondary))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginStart = dp(4) })
         parent.addView(item, -1, -2)
     }
 
-    private fun toggle(parent: LinearLayout, title: String, value: Boolean, change: (Boolean) -> Unit) {
-        parent.addView(Switch(this).apply {
+    private fun toggle(parent: LinearLayout, title: String, value: Boolean, change: (Boolean) -> Unit): Switch =
+        Switch(this).apply {
             text = title
             textSize = 16f
             minHeight = dp(56)
             setPadding(dp(16), dp(6), dp(16), dp(6))
             val face = getColor(R.color.settings_surface)
             val off = getColor(R.color.settings_switch_off)
-            val on = getColor(R.color.settings_ink)
+            val on = getColor(R.color.settings_accent)
             fun switchStates(checked: android.graphics.drawable.Drawable, idle: android.graphics.drawable.Drawable) =
                 android.graphics.drawable.StateListDrawable().apply {
                     addState(intArrayOf(android.R.attr.state_checked), checked)
@@ -348,15 +352,17 @@ class SettingsActivity : KeyboardSettingsScreen() {
             splitTrack = false
             switchMinWidth = dp(44)
             switchPadding = dp(8)
-            trackDrawable = switchStates(surface(on).apply { setSize(dp(44), dp(24)) },
-                surface(face, off).apply { setSize(dp(44), dp(24)) })
+            fun track(color: Int, border: Int = 0) = surface(color, border).apply {
+                setSize(dp(44), dp(24))
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+            }
+            trackDrawable = switchStates(track(on), track(face, off))
             fun thumb(color: Int) = android.graphics.drawable.InsetDrawable(
-                surface(color).apply { setSize(dp(16), dp(16)) }, dp(4))
+                surface(color).apply { setSize(dp(16), dp(16)) }, 0, dp(4), 0, dp(4))
             thumbDrawable = switchStates(thumb(face), thumb(off))
             isChecked = value
             setOnCheckedChangeListener { _, on -> change(on) }
-        }, -1, -2)
-    }
+        }.also { parent.addView(it, -1, -2) }
 
     private val manager get() = getSystemService(InputMethodManager::class.java)
     private val component get() = ComponentName(this, OpenMoaIME::class.java)
@@ -424,12 +430,14 @@ class SettingsActivity : KeyboardSettingsScreen() {
             }
         }
         val guidance = text(panel, "ㄱ   →   가     ㄱ을 누른 채 오른쪽으로 그어요.", 15)
+        guidance.setPadding(0, dp(10), 0, dp(12))
         val primary = button(panel, stages[step - 1]) {
             withKeyboard {
                 input.requestFocus()
                 manager.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
             }
         }
+        primary.gravity = Gravity.CENTER
         primary.backgroundTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.settings_ink))
         primary.setTextColor(getColor(R.color.settings_surface))
         if (step == 3) {
@@ -492,7 +500,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
                 val value = when (target) {
                     Section.FIT -> "${prefs.calibrationHand().label} · ${profileName(keyboardProfile)} · " +
                         if (currentReview().applied) "보정 적용 중" else "기본값"
-                    Section.INPUT -> "미리보기 · 진동 · 길게 누르기"
+                    Section.INPUT -> "키 효과 · 햅틱 · 길게 누르기"
                     Section.KEYS -> "한글 · 영문"
                     Section.STATS -> if (prefs.getBoolean("statistics", false)) "기록 중" else "기록 안 함"
                     Section.BOARD -> "${profileName(keyboardProfile)} · ${(keyboardHeightPx(keyboardProfile) / resources.displayMetrics.density).roundToInt()}dp"
@@ -501,7 +509,11 @@ class SettingsActivity : KeyboardSettingsScreen() {
                     Section.ACCURACY -> "판정 경계 · 정밀 분석"
                 }
                 val icon = when (target) {
-                    Section.INPUT, Section.KEYS, Section.BOARD, Section.FIT, Section.ACCURACY -> R.drawable.ic_adjust
+                    Section.INPUT -> R.drawable.ic_spark
+                    Section.KEYS -> R.drawable.ic_edit_key
+                    Section.BOARD -> R.drawable.ic_keyboard
+                    Section.FIT -> R.drawable.ic_angle
+                    Section.ACCURACY -> R.drawable.ic_adjust
                     Section.THEME -> R.drawable.ic_palette
                     Section.CLIPS -> R.drawable.ic_clipboard
                     Section.STATS -> R.drawable.ic_graph
@@ -618,13 +630,91 @@ class SettingsActivity : KeyboardSettingsScreen() {
         return title
     }
 
+    private fun effectPicker(parent: LinearLayout) {
+        val theme = keyboardContext(this)
+        fun color(attr: Int) = MaterialColors.getColor(theme, attr, getColor(R.color.settings_surface))
+        val preview = row(parent).apply {
+            setPadding(dp(10), dp(24), dp(10), dp(24))
+            background = surface(color(R.attr.keyboardBackground))
+        }
+        for (letter in "한획키보드") {
+            val sample = Button(theme, null, android.R.attr.borderlessButtonStyle).apply {
+                text = letter.toString()
+                typeface = keyTypeface
+                textSize = 20f
+                setTextColor(color(R.attr.keyForeground))
+                setPadding(0, 0, 0, 0)
+                background = android.graphics.drawable.RippleDrawable(
+                    ColorStateList.valueOf(color(R.attr.keyBackgroundPressed)),
+                    surface(color(R.attr.keyBackground)).apply { cornerRadius = dp(8).toFloat() }, null)
+                setOnClickListener { it.keyPressFeedback(preview) }
+            }
+            preview.addView(sample, LinearLayout.LayoutParams(0, dp(54), 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
+        }
+        text(parent, "키를 눌러 효과와 진동을 확인하세요", 14, R.color.settings_secondary).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, dp(12))
+            layoutParams = LinearLayout.LayoutParams(-1, -2)
+        }
+        val selector = RadioGroup(this).apply {
+            orientation = RadioGroup.HORIZONTAL
+            background = surface(getColor(R.color.settings_chip))
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+        }
+        parent.addView(selector, -1, -2)
+        val selected = prefs.keyEffect
+        for (effect in KeyEffect.entries) {
+            val option = RadioButton(this).apply {
+                id = View.generateViewId()
+                text = effect.label
+                textSize = 15f
+                gravity = Gravity.CENTER
+                buttonDrawable = null
+                setPadding(0, dp(6), 0, dp(6))
+                minHeight = dp(48)
+                background = android.graphics.drawable.StateListDrawable().apply {
+                    addState(intArrayOf(android.R.attr.state_checked), surface(getColor(R.color.settings_ink)))
+                }
+                setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                    intArrayOf(getColor(R.color.settings_surface), getColor(R.color.settings_secondary))))
+                isChecked = effect == selected
+            }
+            selector.addView(option, RadioGroup.LayoutParams(0, -2, 1f))
+        }
+        selector.setOnCheckedChangeListener { group, id ->
+            prefs.keyEffect = KeyEffect.entries[group.indexOfChild(group.findViewById(id))]
+            preview.getChildAt(preview.childCount / 2).keyPressFeedback(preview)
+        }
+    }
+
     private fun inputOptions() {
+        fun label(title: String) = text(page, title, 14, R.color.settings_accent).apply {
+            isAccessibilityHeading = true
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(dp(6), dp(8), 0, dp(8))
+        }
+        label("키 효과")
+        effectPicker(settingGroup(page).apply { setPadding(dp(12), dp(12), dp(12), dp(12)) })
+        label("햅틱")
+        val haptics = settingGroup(page)
+        lateinit var vowel: Switch
+        fun enableVowel(enabled: Boolean) {
+            vowel.isEnabled = enabled
+            vowel.setTextColor(getColor(if (enabled) R.color.settings_ink else R.color.settings_secondary))
+            vowel.alpha = if (enabled) 1f else .8f
+        }
+        toggle(haptics, "키보드 진동", prefs.keyboardHaptics) {
+            prefs.keyboardHaptics = it
+            enableVowel(it)
+        }
+        vowel = toggle(haptics, "첫 모음 인식 시 추가 진동", prefs.firstVowelHaptic) { prefs.firstVowelHaptic = it }
+        enableVowel(prefs.keyboardHaptics)
+        label("입력 동작")
         val group = settingGroup(page)
         toggle(group, "영문 자동 대문자", prefs.englishAutoCapitalization) { prefs.englishAutoCapitalization = it }
         toggle(group, "누를 때 글자 미리보기", prefs.getBoolean("gesturePreview", true)) {
             prefs.edit().putBoolean("gesturePreview", it).apply()
         }
-        toggle(group, "첫 모음 인식 시 진동", prefs.firstVowelHaptic) { prefs.firstVowelHaptic = it }
         val options = holdDelays.map { if (it == 0) "시스템 (${ViewConfiguration.getLongPressTimeout()}ms)" else "${it}ms" }
         fun index() = holdDelays.indexOf(prefs.getInt("holdDelayMs", 0)).coerceAtLeast(0)
         settingRow(group, "길게 누르는 시간", options[index()], kind = RowKind.CHOOSE) {
@@ -817,10 +907,10 @@ class SettingsActivity : KeyboardSettingsScreen() {
                 startActivity(android.content.Intent(this, PracticeActivity::class.java).putExtra("deleteEdgeCheck", true))
             } }
         }
-        val records = SentenceMeasurements(getSharedPreferences("practice_samples", MODE_PRIVATE), review.scope)
+        val records = review.trial
         val reset = settingGroup(page)
         settingRow(reset, "문장 측정 기록 삭제…",
-            "${profileName(displayScope)}·${hand.label}의 타점 ${review.contacts.size}개와 획 ${review.data.size}회를 지워요. 적용한 보정은 남아요.", kind = RowKind.DELETE) {
+            "${profileName(displayScope)}·${hand.label}의 타점 ${records.contactCount}개와 획 ${records.count}회를 지워요. 적용한 보정은 남아요.", kind = RowKind.DELETE) {
             AlertDialog.Builder(this).setMessage("이 손과 화면의 문장 측정 기록을 삭제할까요?")
                 .setNegativeButton("취소", null).setPositiveButton("삭제") { _, _ -> records.clear(); render() }.show()
         }
@@ -859,7 +949,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
             backgroundTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.settings_ink))
             setTextColor(getColor(R.color.settings_surface))
         }
-        if (review.data.isNotEmpty() || review.contacts.isNotEmpty()) {
+        if (review.trial.count > 0 || review.trial.contactCount > 0) {
             settingRow(page, "측정 결과 보기", "${hand.label} · ${profileName(keyboardProfile)}") { withKeyboard { measure(true) } }
         }
         heading(page, "정밀 보정")
@@ -1094,7 +1184,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
         val map = KeyboardThumbnail(keyboardContext(this), R.layout.open_moa_view, keyboardProfile)
         val keys = map.board.keys.associateBy { it.defaultLabel }
         // The persisted label is owned by InputStatistics. Only show pairs of physical keys.
-        val prefix = "$screen / 수정 후보 · "
+        val prefix = InputStatistics.correctionPrefix(keyboardProfile)
         val pair = totals.firstOrNull { entry ->
             entry.key.startsWith(prefix) && entry.key.substringAfterLast(" → ", "") in keys
         }
@@ -1176,6 +1266,25 @@ class SettingsActivity : KeyboardSettingsScreen() {
             edit(key)
         }
         button(controls, "키 동작 복원 · 두 화면") { restore(actionSettings(key)) }
+        val consonant = key.defaultLabel
+        if (language == "ko" && consonant.length == 1 && consonant[0] in SentenceReview.CONSONANTS) {
+            val hand = prefs.calibrationHand()
+            val scope = "$profile.$hand"
+            val name = "returnDistance.$scope.$consonant"
+            val outward = keyDistancePx(profile, consonant, hand)
+            val current = (keyReturnDistancePx(profile, consonant, hand, outward) / resources.displayMetrics.density).roundToInt()
+            val saved = prefs.getInt(name, current)
+            val status = if (prefs.lengthEnabled(scope)) "${saved}dp" else "길이 보정 꺼짐"
+            val title = "${profileName(profile)} · ${hand.label} · $consonant 되돌림 길이"
+            button(controls, "$title · $status") {
+                editLength(title, saved) { value ->
+                    rememberValues(listOf(name), key.id)
+                    prefs.edit().putInt(name, value).apply()
+                    edit(key)
+                }
+            }
+            if (prefs.contains(name)) button(controls, "$consonant 되돌림 길이 해제") { restore(listOf(name)) }
+        }
         heading(controls, "크기와 위치 · ${profileName(profile)}").apply { textSize = 15f }
         val sizeLabel = TextView(this)
         controls.addView(sizeLabel)

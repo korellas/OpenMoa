@@ -25,6 +25,21 @@ internal var SharedPreferences.cursorPadOnLeft: Boolean
     get() = getBoolean("cursorPadOnLeft", calibrationHand() != AnglePreset.LEFT)
     set(value) { edit().putBoolean("cursorPadOnLeft", value).apply() }
 
+internal var SharedPreferences.keyboardHaptics: Boolean
+    get() = getBoolean("keyboardHaptics", true)
+    set(value) { edit().putBoolean("keyboardHaptics", value).apply() }
+
+internal enum class KeyEffect(val label: String) {
+    NONE("없음"), RIPPLE("오로라"), CONFETTI("별가루")
+}
+
+internal var SharedPreferences.keyEffect: KeyEffect
+    get() {
+        val saved = getString("keyEffect", null) ?: return KeyEffect.NONE
+        return KeyEffect.entries.find { it.name == saved } ?: KeyEffect.NONE
+    }
+    set(value) { edit().putString("keyEffect", value.name).apply() }
+
 internal var SharedPreferences.firstVowelHaptic: Boolean
     get() = getBoolean("firstVowelHaptic", true)
     set(value) { edit().putBoolean("firstVowelHaptic", value).apply() }
@@ -195,7 +210,7 @@ fun SharedPreferences.keyAngles(profile: String, key: String, hand: AnglePreset 
 
 fun SharedPreferences.keyDistance(profile: String, key: String, hand: AnglePreset = calibrationHand()) =
     if (lengthEnabled("$profile.$hand")) getInt(manualLengthKey(profile, hand), getInt("distance.$profile.$hand.$key",
-        getInt("distance.$profile.$hand.*", getInt("gestureDistance", 16)))) else 16
+        getInt("distance.$profile.$hand.*", getInt("gestureDistance", Config.gestureThresholdDp)))) else Config.gestureThresholdDp
 
 internal fun Context.keyDistancePx(profile: String, key: String, hand: AnglePreset): Float {
     val prefs = keyboardPreferences

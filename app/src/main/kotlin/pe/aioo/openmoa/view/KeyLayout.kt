@@ -19,7 +19,7 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
     internal var onSentenceDown: ((KeyLayout, Float, Float) -> Unit)? = null
 
     internal var targetTap: ((KeyLayout, Float, Float) -> Boolean)? = null
-    internal var ordinaryEdge: ((String, ContactBoundary) -> Unit)? = null
+    internal var ordinaryStatistics: (() -> InputStatistics?)? = null
     internal var calibrationLayout = CalibrationLayout("", "")
         private set
     internal val layoutId get() = calibrationLayout.id
@@ -188,10 +188,10 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
             val y = event.getY(i)
             if (virtualStream && resolvedKey(x,y) in owners.values) return true
             if (sentenceReceiver() != null) onSentenceDown?.invoke(this, x, y)
-            else ordinaryEdge?.let { record ->
+            else ordinaryStatistics?.invoke()?.let { stats ->
                 physical(x,y,"")?.let { p ->
-                    val near = adaptive.edges.filter { it.donor == p.key }.minByOrNull { adaptive.depth(it,p.x,p.y) }
-                    if (near != null && adaptive.depth(near,p.x,p.y) <= .18f) record(adaptiveScope,near)
+                    val near = adaptive.edges.asSequence().filter { it.donor == p.key }.minByOrNull { adaptive.depth(it,p.x,p.y) }
+                    if (near != null && adaptive.depth(near,p.x,p.y) <= .18f) stats.near(adaptiveScope,near)
                 }
             }
         }
@@ -295,6 +295,7 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
 
     internal val isSymbolBoard get() = tag == "symbols"
     internal val geometryLanguage get() = if (isSymbolBoard) "en" else tag.toString()
+    internal var referenceWidth: Int? = null
     var profile = context.keyboardProfile
     val keys get() = children.filterIsInstance<EditableKey>()
 
@@ -319,7 +320,7 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
         }
         // On rotation, the extra distance between the two hands belongs in the gap.
         val reference = if (profile == "wide" && position == BoardPosition.SPLIT)
-            minOf(width, keyboardFrame?.referenceWidth ?: width) else width
+            minOf(width, referenceWidth ?: width) else width
         val baseSpan = if (reference == width) span else context.boardSpanPx(reference, profile, language, position, height = height)
         val baseGap = baseSpan * prefs.splitGap(profile, language) / 100
         val wideSplit = profile == "wide" && position == BoardPosition.SPLIT
@@ -457,7 +458,8 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
         calibrationLayout = CalibrationLayout.from(signature, group.map { key ->
             resources.getResourceEntryName(key.id) to KeyDimension.entries.filter { it != KeyDimension.FONT }.map(key::dimension)
         })
-        calibrationLayout.restore(context, scope)
+        val restore = canPreviewDensity || parent is pe.aioo.openmoa.view.keyboardview.OpenMoaView
+        if (restore) calibrationLayout.restore(context, scope)
         val cells = buildMap {
             for ((rowIndex, row) in rows.withIndex()) {
                 for ((column,key) in row.sortedBy { it.left }.withIndex()) {
@@ -470,7 +472,7 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
         densityCells = cells.mapValues { (_,c) -> c.copy(column = c.column-firstColumn) }
         // An expired pre-1.17 trial must stay off after upgrading.
         val previousExpiry = "$densityPref.until"
-        if (prefs.contains(previousExpiry)) {
+        if (restore && prefs.contains(previousExpiry)) {
             val migration = prefs.edit()
             if (prefs.getLong(previousExpiry, 0L) <= System.currentTimeMillis()) migration.remove(densityPref)
             migration.remove(previousExpiry).apply()

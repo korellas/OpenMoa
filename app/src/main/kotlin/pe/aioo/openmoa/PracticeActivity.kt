@@ -270,7 +270,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
             common in value.indices && SentenceStroke.canFinishSyllable(settledText[common], value[common])
         retainedPositions.keys.removeAll { it >= common && !(extendsLast && it == common) }
         settledText = value
-        if (!appended || release == null) return
+        if (!appended) return
         val ch = value.last()
         val made = if (ch in '가'..'힣') com.github.kimkevin.hangulparser.HangulParser.disassemble(ch) else listOf(ch.toString())
         if (release.key == made.first() || release.key in made.getOrNull(2)?.let { pe.aioo.openmoa.hangul.codaKeys(it) }.orEmpty())
@@ -1543,13 +1543,13 @@ class PracticeActivity : KeyboardSettingsScreen() {
         }
         distribution(true)
         distribution(false)
-        label("모음을 지운 뒤 다시 그은 입력", 17f)
-        for (vowel in pe.aioo.openmoa.stats.InputStatistics.observedVowels) {
-            val other = pe.aioo.openmoa.stats.InputStatistics.observedVowels.single { it != vowel }
+        label("모음 쌍별 재입력", 17f)
+        for ((vowel, other) in pe.aioo.openmoa.stats.InputStatistics.retryPairs) {
             val produced = keys.sumOf { stats.vowelEvidence(board.touchMapScope,it,vowel,"recognized") }
-            val retried = keys.sumOf { stats.vowelEvidence(board.touchMapScope,it,vowel,"retyped") }
-            val ieung = stats.vowelEvidence(board.touchMapScope,"ㅇ",vowel,"retyped")
-            label("$vowel 판정 ${produced}회 · 삭제 후 $other 재입력 ${retried}회 (ㅇ 키 ${ieung}회)", 14f)
+            val retries = keys.associateWith { stats.vowelEvidence(board.touchMapScope,it,vowel,"retyped") }
+            val top = retries.maxByOrNull { it.value }?.takeIf { it.value > 0 }
+            label("$vowel 판정 ${produced}회 · 삭제 후 $other 재입력 ${retries.values.sum()}회" +
+                top?.let { " (${it.key} 키 ${it.value}회)" }.orEmpty(), 14f)
         }
     }
 

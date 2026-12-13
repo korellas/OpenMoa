@@ -579,6 +579,7 @@
 
     <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/hanjaNumberPunctuationKey"
+        app:holdFunction="HANJA"
         style="@style/KeyStyle"
         app:functionKey="true"
         android:text="!#1"
@@ -603,6 +604,7 @@
 
     <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/spaceKey"
+        app:holdFunction="EMOJI"
         style="@style/KeyStyle"
         android:text="␣"
         app:layout_constraintHorizontal_chainStyle="spread"
@@ -639,6 +641,7 @@
 
     <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/splitSpaceKey"
+        app:holdFunction="EMOJI"
         style="@style/KeyStyle"
         android:text="␣"
         android:visibility="invisible"
