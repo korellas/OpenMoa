@@ -31,7 +31,7 @@ internal class EnglishSplitHandle(context: Context) : TextView(context) {
         gravity = Gravity.CENTER
         isFocusable = true
         visibility = INVISIBLE
-        textSize = 13f
+        textSize = 22f
         setTextColor(MaterialColors.getColor(context, R.attr.keyForeground, currentTextColor))
         setBackgroundResource(R.drawable.selector_key_background)
         setOnClickListener { toggle() }
@@ -45,7 +45,7 @@ internal class EnglishSplitHandle(context: Context) : TextView(context) {
         visibility = INVISIBLE
     }
 
-    fun place(keys: KeyLayout, dock: BoardPosition, slotLeft: Int, frameWidth: Int, top: Int, rail: Boolean) {
+    fun place(keys: KeyLayout, dock: BoardPosition, slotLeft: Int, top: Int) {
         board = keys
         split = dock == BoardPosition.SPLIT
         origin = slotLeft.toFloat()
@@ -55,17 +55,16 @@ internal class EnglishSplitHandle(context: Context) : TextView(context) {
         val right = visible.maxOf { it.right } + slotLeft
         val center = (left + right) / 2
         middle = center - slotLeft
-        val outsideRight = frameWidth - right >= left
-        val naturalX = if (split) {
-            val edge = visible.filter { slotLeft + it.left + it.width / 2 < center }.maxOf { it.right } + slotLeft
-            minOf(edge, center - width / 2)
-        } else if (outsideRight) right else left - width
-        direction = if (split || outsideRight) 1 else -1
-        travel = if (split) (center - naturalX - width / 2f).coerceAtLeast(0f)
-            else (maxOf(frameWidth - right, left) - width / 2f).coerceAtLeast(0f)
-        if (!drag) x = if (rail) (frameWidth - width) / 2f else naturalX.toFloat()
-        y = top.toFloat()
-        text = if (split) "합치기" else "분할"
+        val space = keys.findViewById<EditableKey>(R.id.spaceKey)
+        val next = keys.findViewById<EditableKey>(if (split) R.id.splitSpaceKey else R.id.commaQuestionDotExclamationKey)
+        val w = minOf(layoutParams.width, next.left - space.right)
+        val h = space.height
+        measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
+        layout(slotLeft + space.right, top + space.top, slotLeft + space.right + w, top + space.bottom)
+        direction = if (split) 1 else -1
+        travel = if (split) (next.left - space.right - w) / 2f else keys.width / 6f
+        if (!drag) translationX = 0f
+        text = if (split) "›‹" else "‹›"
         contentDescription = if (split) "영문 자판 합치기" else "영문 자판 분할"
         visibility = VISIBLE
         if (before.isNotEmpty()) {

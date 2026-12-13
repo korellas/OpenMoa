@@ -23,7 +23,6 @@ import pe.aioo.openmoa.config.keyboardPreferences
 import pe.aioo.openmoa.config.boardMarginPx
 import pe.aioo.openmoa.config.boardSpanPx
 import pe.aioo.openmoa.config.dockPositions
-import pe.aioo.openmoa.config.splitGap
 import kotlin.math.abs
 import pe.aioo.openmoa.view.keyboardview.NumberPadLayout
 import kotlin.math.roundToInt
@@ -250,16 +249,6 @@ class KeyboardFrameLayout : FrameLayout {
                 // Custom widths can leave too little space beside a centered board.
                 if (travel in 1 until 2 * buttonSize) params.topMargin = buttonSize
             }
-            if (profile == "wide" && keys?.tag == "en" && dock != null) {
-                val span = context.boardSpanPx(params.width, "wide", language, dock)
-                val base = context.boardSpanPx(referenceWidth, "wide", language, dock)
-                val baseGap = base * context.keyboardPreferences.splitGap("wide", language) / 100
-                val gap = span - base + baseGap - 2 * minOf(baseGap / 3, (base - baseGap) / 20)
-                if ((dock == BoardPosition.SPLIT && gap < splitHandle.layoutParams.width) ||
-                    (dock != BoardPosition.SPLIT && available - span < 2 * splitHandle.layoutParams.width)) {
-                    params.topMargin = splitHandle.layoutParams.height
-                }
-            }
             params.gravity = when (dock) {
                 BoardPosition.LEFT -> Gravity.LEFT
                 BoardPosition.RIGHT -> Gravity.RIGHT
@@ -276,13 +265,7 @@ class KeyboardFrameLayout : FrameLayout {
         val dock = position
         val english = keys?.takeIf { it.tag == "en" && profile == "wide" }
         if (english != null && dock != null) {
-            val rail = (slot.layoutParams as LayoutParams).topMargin > 0
-            val top = if (rail) paddingTop else paddingTop + (slot.height / 4 - splitHandle.height / 2).coerceAtLeast(0)
-            splitHandle.place(english, dock, paddingLeft + slot.left, width, top, rail && dock !in dockPositions)
-            // Side-aligned controls share the top strip if custom widths fill the screen.
-            if (rail && dock in dockPositions) {
-                splitHandle.x = width / 2f + rightButton.width
-            }
+            splitHandle.place(english, dock, paddingLeft + slot.left, paddingTop + slot.top)
             splitOffset = 0f
         }
         if (english == null && splitHandle.visibility == VISIBLE) splitHandle.clearBoard()

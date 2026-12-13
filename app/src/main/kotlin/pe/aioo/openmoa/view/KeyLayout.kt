@@ -322,18 +322,23 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
             minOf(width, keyboardFrame?.referenceWidth ?: width) else width
         val baseSpan = if (reference == width) span else context.boardSpanPx(reference, profile, language, position, height = height)
         val baseGap = baseSpan * prefs.splitGap(profile, language) / 100
-        val gap = span - baseSpan + baseGap
+        val wideSplit = profile == "wide" && position == BoardPosition.SPLIT
+        val splitKorean = wideSplit && language == "ko"
+        val gap = if (wideSplit) {
+            val maxKeysWidth = (height * (if (splitKorean) 1.62f else 2.25f)).roundToInt()
+            maxOf(span - baseSpan + baseGap, span - maxKeysWidth, minOf(span / 3, (48 * density).roundToInt()))
+        } else span - baseSpan + baseGap
         val half = (span - gap) / 2
         val extraSpace = findViewById<EditableKey>(R.id.splitSpaceKey)
         val splitEnglish = language == "en" && position == BoardPosition.SPLIT
         extraSpace?.visibility = if (splitEnglish) VISIBLE else INVISIBLE
         val original = context.originalBoardProportions
-        val quarterGrid = splitEnglish && !original
+        val quarterGrid = splitEnglish && (wideSplit || !original)
         val slash = findViewById<EditableKey>(R.id.slashKey)
-        slash?.visibility = if (quarterGrid && !slash.hasAssignment) INVISIBLE else VISIBLE
+        slash?.visibility = if (quarterGrid && !original && !slash.hasAssignment) INVISIBLE else VISIBLE
         val rows = keys.filter { it != extraSpace && it.visibility == VISIBLE }.groupBy { it.top }.toSortedMap().values
         // Redistribute row heights when a key needs extra room. Shorter keys may move inside their row.
-        fun rowWeight(key: EditableKey) = if (original) key.height.toFloat() else 1f
+        fun rowWeight(key: EditableKey) = if (original && !wideSplit) key.height.toFloat() else 1f
         val heights = rows.map { row -> row.maxOf { rowWeight(it) * it.dimension(KeyDimension.HEIGHT) / 100f } }
         val total = heights.sum().coerceAtLeast(1f)
         val rowOffsets = rows.map { row ->
@@ -358,6 +363,9 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
                 val firstRight = listOf(R.id.sixKey, R.id.yKey, R.id.hKey, R.id.bKey)[index]
                 val cut = row.indexOfFirst { it.id == firstRight }
                 listOf(row.take(cut), row.drop(cut))
+            } else if (splitKorean) {
+                val cut = (row.size + 1) / 2
+                listOf(row.take(cut), row.drop(cut))
             } else if (position == BoardPosition.SPLIT)
                 row.partition { it.left + it.width / 2 <= width / 2 }.toList().filter { it.isNotEmpty() }
             else listOf(row)
@@ -379,12 +387,16 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
                     else -> if (side == 0) 23 else 22
                 }
                 val halfOrigin = if (side == 0) origin else origin + (23 * unit).roundToInt() + gap
-                val left = if (quarterGrid) halfOrigin + (startUnit * unit).roundToInt() else if (split && side == 1) origin + half + gap - stagger
+                val koreanCut = origin + ((span - gap) * 4f / 7).roundToInt()
+                val left = if (splitKorean) (if (side == 0) origin else koreanCut + gap)
+                    else if (quarterGrid) halfOrigin + (startUnit * unit).roundToInt() else if (split && side == 1) origin + half + gap - stagger
                     else origin + span * row.first().left / width
-                val right = if (quarterGrid) halfOrigin + (endUnit * unit).roundToInt() else if (split && side == 0) origin + half + stagger
+                val right = if (splitKorean) (if (side == 0) koreanCut else origin + span)
+                    else if (quarterGrid) halfOrigin + (endUnit * unit).roundToInt() else if (split && side == 0) origin + half + stagger
                     else origin + span * row.last().right / width
                 val weights = group.map { key ->
-                    val nominalWidth = if (!quarterGrid) key.width else when (key.geometryId) {
+                    val nominalWidth = if (splitKorean && !row.any { it.id == R.id.spaceKey }) 1
+                    else if (!quarterGrid) key.width else when (key.geometryId) {
                         R.id.shiftKey -> 5
                         R.id.backspaceKey -> 9
                         R.id.languageKey -> 6
@@ -414,9 +426,11 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
                         .roundToInt().coerceIn(0, bottom - top)
                     val y = (top + (bottom - top - h) / 2 + density * key.dimension(KeyDimension.Y))
                         .roundToInt().coerceIn(top, bottom - h)
-                    key.measure(MeasureSpec.makeMeasureSpec(end - x, MeasureSpec.EXACTLY),
+                    val keyEnd = if (key.id == R.id.spaceKey && profile == "wide" && tag == "en" && !splitEnglish && keyboardFrame != null)
+                        end - minOf((48 * density).roundToInt(), (end - x) / 2) else end
+                    key.measure(MeasureSpec.makeMeasureSpec(keyEnd - x, MeasureSpec.EXACTLY),
                         MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
-                    key.layout(x, y, end, y + h)
+                    key.layout(x, y, keyEnd, y + h)
                     x = end
                 }
             }
@@ -432,7 +446,8 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
         }
         // Use manual layout parameters so the scaled settings preview shares the IME profile.
         val signature = buildList {
-            if (!original || prefs.contains("heightDp.$profile")) add(prefs.getInt("heightDp.$profile", 280))
+            if (profile == "wide") add(prefs.getInt("heightDp.$profile", 240))
+            else if (!original || prefs.contains("heightDp.$profile")) add(prefs.getInt("heightDp.$profile", 280))
             add(position.ordinal); add(context.boardWidth(profile,language,position,width,height)); add(prefs.boardMargin(profile,language))
             add(prefs.splitGap(profile,language)); add(resources.configuration.orientation)
             add(prefs.getString("touchGrid.$scope",null).hashCode()); add(prefs.getString("touchBoundary.$scope",null).hashCode())

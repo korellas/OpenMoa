@@ -35,6 +35,7 @@ internal class CursorTools(context: Context) : FrameLayout(context) {
     private fun control(label: String) = TextView(context).apply {
         text = label
         gravity = Gravity.CENTER
+        isSingleLine = true
         isFocusable = true
         setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
         setTextColor(MaterialColors.getColor(context, R.attr.keyForeground, currentTextColor))
@@ -42,7 +43,7 @@ internal class CursorTools(context: Context) : FrameLayout(context) {
         addView(this, LayoutParams(1, 1))
     }
 
-    private val pad = control("↔ 커서")
+    private val pad = control("커서")
     private val select = control("선택")
     private val paste = control("붙여넣기")
     private val edit = control("편집")
@@ -98,7 +99,7 @@ internal class CursorTools(context: Context) : FrameLayout(context) {
     }
 
     private fun updateLabels() {
-        pad.text = if (armed) "선택 중" else "↔ 커서"
+        pad.text = if (armed) "선택 중" else "커서"
         select.text = when {
             hasSelection -> "복사"
             armed -> "취소"
@@ -177,8 +178,14 @@ internal class CursorTools(context: Context) : FrameLayout(context) {
         val editStart = if (editLeft) 0 else rightStart
         val editEnd = if (editLeft) leftEnd else width
         val shared = padLeft == editLeft
-        val padSpace = padEnd - padStart
-        val compact = topBar || (if (shared) padSpace < dp(270) else editEnd - editStart < dp(136))
+        val room = minOf(padEnd - padStart, editEnd - editStart)
+        val besideArrow = !topBar && room >= 2 * unit + gap
+        val arrow = if (besideArrow) unit else 0
+        val controlWidth = minOf(dp(136), (room - arrow - gap).coerceAtLeast(unit), room)
+        val controlHeight = if (topBar) unit else dp(56)
+        val compact = controlWidth < dp(128)
+        fun start(left: Boolean, from: Int, to: Int) =
+            (from + to - controlWidth + if (left) -arrow else arrow) / 2
 
         fun place(view: View, x: Int, y: Int, w: Int, h: Int) {
             if (w < unit || h < unit) {
@@ -190,48 +197,29 @@ internal class CursorTools(context: Context) : FrameLayout(context) {
             view.layout(x, y, x + w, y + h)
         }
 
-        val editW = if (compact) unit else dp(76)
-        val arrowSpace = if (topBar) 0 else unit
-        val padRoom = padSpace - arrowSpace - 2 * gap
-        val stacked = shared && compact
-        val besideArrow = !stacked && padRoom >= unit
-        val padH = when {
-            topBar -> unit
-            besideArrow -> minOf(dp(94), height)
-            else -> minOf(dp(94), height / 2 - unit - 2 * gap)
-        }
-        val groupRoom = if (besideArrow) padRoom else padSpace - 2 * gap
-        val editColumn = if (shared && !compact) editW + gap else 0
-        val padW = minOf(dp(156), groupRoom - editColumn)
-        val groupX = padStart + (padSpace - padW - editColumn +
-            (if (!besideArrow) 0 else if (padLeft) -arrowSpace else arrowSpace)) / 2
-        val padX = if (padLeft) groupX + editColumn else groupX
+        val padX = start(padLeft, padStart, padEnd)
+        val editX = start(editLeft, editStart, editEnd)
         val padY = when {
             topBar -> 0
-            besideArrow -> (height - padH) / 2
-            else -> height / 4 - padH / 2
+            !besideArrow -> height / 4 - controlHeight / 2
+            shared -> height / 2 - controlHeight
+            else -> (height - controlHeight) / 2
         }
-        place(pad, padX, padY.coerceAtLeast(0), padW, padH)
-
-        val editSpace = editEnd - editStart
-        val editBesideArrow = !stacked && editSpace >= editW + arrowSpace + 2 * gap
-        val editX = if (editColumn > 0) {
-            if (editLeft) groupX else groupX + padW + gap
-        } else (editStart + editEnd - editW +
-            (if (!editBesideArrow) 0 else if (editLeft) -arrowSpace else arrowSpace)) / 2
-        val middle = when {
-            topBar -> unit / 2
-            editBesideArrow -> height / 2
-            else -> height * 3 / 4
+        val editY = when {
+            !shared -> padY
+            besideArrow -> height / 2
+            else -> 3 * height / 4 - controlHeight / 2
         }
-        if (compact || editSpace < editW) {
+        place(pad, padX, padY, controlWidth, controlHeight)
+        if (compact) {
             select.visibility = INVISIBLE
             paste.visibility = INVISIBLE
-            place(edit, editX, middle - unit / 2, minOf(unit, editSpace), unit)
+            place(edit, editX, editY, controlWidth, controlHeight)
         } else {
             edit.visibility = INVISIBLE
-            place(select, editX, middle - unit, editW, unit)
-            place(paste, editX, middle, editW, unit)
+            val half = controlWidth / 2
+            place(select, editX, editY, half, controlHeight)
+            place(paste, editX + half, editY, controlWidth - half, controlHeight)
         }
     }
 }

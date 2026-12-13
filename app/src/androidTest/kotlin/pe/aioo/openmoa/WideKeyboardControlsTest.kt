@@ -12,6 +12,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import pe.aioo.openmoa.config.keyboardContext
 import pe.aioo.openmoa.config.keyboardPreferences
+import pe.aioo.openmoa.config.keyboardHeightPx
 import pe.aioo.openmoa.view.KeyboardFrameLayout
 import pe.aioo.openmoa.view.keyboardview.OpenMoaView
 import pe.aioo.openmoa.view.keyboardview.qwerty.QuertyView
@@ -32,9 +33,10 @@ class WideKeyboardControlsTest {
             val saved = prefs.all
             val frame = KeyboardFrameLayout(ctx)
             fun layout(w: Int) {
+                val height = ctx.keyboardHeightPx("wide")
                 frame.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(280, View.MeasureSpec.EXACTLY))
-                frame.layout(0, 0, w, 280)
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+                frame.layout(0, 0, w, height)
             }
             fun drag(view: View, dx: Int, finish: Int) {
                 val start = SystemClock.uptimeMillis()
@@ -49,13 +51,16 @@ class WideKeyboardControlsTest {
             val en = "position.wide.en"
             val hand = "cursorPadOnLeft"
             try {
-                prefs.edit().putString(ko, "CENTER").putString(en, "SPLIT").putBoolean(hand, true).apply()
+                prefs.edit().remove("heightDp.wide").putString(ko, "CENTER").putString(en, "SPLIT").putBoolean(hand, true).apply()
+                assertEquals(240, ctx.keyboardHeightPx("wide"))
                 frame.setKeyboardView(OpenMoaView(ctx))
                 layout(960)
                 val tools = frame.cursorTools
                 val pad = tools.allViews.single { it.contentDescription == "커서패드" }
                 val select = tools.allViews.filterIsInstance<TextView>().single { it.text == "선택" }
                 assertTrue(pad.right < frame.width / 2 && select.left > frame.width / 2)
+                assertEquals(pad.height, select.height)
+                assertEquals(pad.top, select.top)
                 val steps = mutableListOf<Pair<Int, Boolean>>()
                 tools.moveCursor = { code, extend -> steps.add(code to extend) }
                 select.performClick()
@@ -71,12 +76,24 @@ class WideKeyboardControlsTest {
                 assertEquals(View.VISIBLE, edit.visibility)
                 assertTrue(edit.right < 320 && pad.left > 320 && pad.width >= 48)
 
-                prefs.edit().putInt("boardWidth.wide.en", 78).apply()
+                assertEquals(pad.width, edit.width)
+                assertEquals(pad.top, edit.top)
+                prefs.edit().putString(ko, "SPLIT").apply()
+                frame.requestLayout()
+                layout(960)
+                val consonants = listOf(R.id.bieupKey, R.id.digeutKey, R.id.giyeokKey, R.id.siotKey)
+                    .map { frame.findViewById<View>(it).width }
+                assertTrue(consonants.max() - consonants.min() <= 1)
+                prefs.edit().putString(ko, "CENTER").putInt("boardWidth.wide.en", 78).apply()
                 frame.setKeyboardView(QuertyView(ctx))
                 layout(960)
                 val handle = frame.allViews.single { it.contentDescription == "영문 자판 합치기" }
                 val q = frame.findViewById<View>(R.id.qKey)
                 val splitKeyWidth = q.width
+                val space = frame.findViewById<View>(R.id.spaceKey)
+                assertEquals(space.right, handle.left)
+                assertTrue(handle.right <= frame.findViewById<View>(R.id.splitSpaceKey).left)
+                assertEquals(space.top, handle.top)
                 drag(handle, 120, MotionEvent.ACTION_CANCEL)
                 assertEquals("SPLIT", prefs.getString(en, null))
                 drag(handle, 160, MotionEvent.ACTION_UP)
@@ -84,6 +101,9 @@ class WideKeyboardControlsTest {
                 assertEquals("FULL", prefs.getString(en, null))
                 val board = frame.findViewById<View>(R.id.constraintLayout)
                 assertEquals(960, board.width)
+                assertEquals(240, board.height)
+                assertEquals(space.right, handle.left)
+                assertEquals(frame.findViewById<View>(R.id.commaQuestionDotExclamationKey).left, handle.right)
                 assertEquals(0, q.left)
                 assertEquals(board.width, frame.findViewById<View>(R.id.pKey).right)
                 assertEquals(frame.findViewById<View>(R.id.tKey).right, frame.findViewById<View>(R.id.yKey).left)
@@ -96,9 +116,19 @@ class WideKeyboardControlsTest {
                 assertEquals(View.VISIBLE, frame.findViewById<View>(R.id.splitSpaceKey).visibility)
                 assertEquals(splitKeyWidth, q.width)
                 assertEquals("CENTER", prefs.getString(ko, null))
+
+                prefs.edit().putBoolean("originalBoardProportions", true).putInt("splitGap.wide.en", 4).apply()
+                layout(640)
+                val letters = listOf(R.id.qKey, R.id.pKey, R.id.aKey, R.id.lKey, R.id.zKey, R.id.mKey)
+                    .map { frame.findViewById<View>(it) }
+                assertTrue(letters.maxOf { it.width } - letters.minOf { it.width } <= 1)
+                assertTrue(letters.all { it.height == 48 })
+                assertEquals(48, handle.width)
+                assertTrue(handle.right <= frame.findViewById<View>(R.id.splitSpaceKey).left)
             } finally {
                 prefs.edit().apply {
-                    for (key in listOf(ko, en, hand, "boardWidth.wide.en", "boardWidth.wide.en.full")) when (val value = saved[key]) {
+                    for (key in listOf(ko, en, hand, "boardWidth.wide.en", "boardWidth.wide.en.full",
+                        "heightDp.wide", "originalBoardProportions", "splitGap.wide.en")) when (val value = saved[key]) {
                         is String -> putString(key, value)
                         is Boolean -> putBoolean(key, value)
                         is Int -> putInt(key, value)
