@@ -1,5 +1,28 @@
 package pe.aioo.openmoa.hangul
 
+import com.github.kimkevin.hangulparser.HangulParser
+
+internal fun prioritizedPassage(strokes: List<SentenceStroke>, recent: Set<Int>,
+                                retryPair: Pair<String, String>?): Int {
+    val natural = strokes.filter { it.promptedDirection == null && it.expectedTap == false && it.sameKey }
+    val counts = natural.mapNotNull { it.initialDirection() }.groupingBy { it }.eachCount()
+    val missed = natural.filterNot { it.matches }.mapNotNull { it.intendedVowel }.groupingBy { it }.eachCount()
+    val weakest = SwipeDirection.entries.minBy { counts[it] ?: 0 }
+    val vowel = weakest.vowel.take(1)
+    val candidates = measurementPassages.indices.filterNot { it in recent }
+    if (natural.isEmpty() && retryPair == null) return candidates.first()
+    val scores = candidates.associateWith { index ->
+        val letters = measurementPassages[index].filter { it in '가'..'힣' }.map { HangulParser.disassemble(it) }
+        val pairHits = if (retryPair == null) 0 else minOf(
+            letters.count { it.first() == retryPair.first }, letters.count { it.first() == retryPair.second })
+        val vowels = letters.groupingBy { it[1] }.eachCount()
+        val errors = missed.entries.sumOf { (v, n) -> minOf(n, vowels[v] ?: 0) }
+        val directionHits = if (natural.isEmpty()) 0 else vowels[vowel] ?: 0
+        (pairHits > 0) to (pairHits + errors + directionHits).toDouble() / letters.size
+    }
+    return candidates.maxWith(compareBy<Int> { scores.getValue(it).first }.thenBy { scores.getValue(it).second })
+}
+
 internal val measurementPassages = listOf(
     "작은 배 위에서 왜가리를 보았다 쇠로 된 열쇠를 쥐고 궤짝을 열자 오래전에 인쇄한 지도가 나왔다 큰 포구의 등대를 찾아 키를 돌렸다",
     "옛 지도에는 꾀꼬리가 사는 숲과 쌍둥이 마을이 그려져 있었다 얘기를 듣던 아이의 표정이 환해졌다 뺨이 빨개진 꼬마가 까치처럼 폴짝 뛰었다",

@@ -5,6 +5,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PassageAlignmentTest {
+    @Test fun comparisonChargesUnfinishedSuffixAndCountsSubstitutionsOnce() {
+        assertEquals(2, PassageAlignment.compare("안녕하세요", "안녕하")!!.fullDistance)
+        assertEquals(1, PassageAlignment.compare("안녕하세요", "안녕하셔요")!!.fullDistance)
+        assertEquals(1, PassageAlignment.compare("안녕하세요", "안녕하세요!")!!.fullDistance)
+        assertEquals(0, PassageAlignment.compare("안녕하세요", "안녕하세요")!!.fullDistance)
+    }
+
+    @Test fun guidedPassagesPreferRetryPairsAndAvoidRecentPrompts() {
+        val pair = "ㄲ" to "ㅋ"
+        val chosen = prioritizedPassage(emptyList(), emptySet(), pair)
+        val initials = measurementPassages[chosen].filterNot(Char::isWhitespace).map { HangulParser.disassemble(it).first() }
+        assertTrue(pair.first in initials && pair.second in initials)
+        assertNotEquals(chosen, prioritizedPassage(emptyList(), setOf(chosen), pair))
+        val samples = List(8) { SentenceStroke('가', "ㄱ", "ㅏ", listOf(0.0), 20f, expectedTap = false) }
+        val next = measurementPassages[prioritizedPassage(samples, emptySet(), null)]
+        assertTrue(next.any { it != ' ' && HangulParser.disassemble(it)[1] == "ㅡ" })
+    }
+
     @Test fun twoWrongCharactersDoNotMarkTheFollowingGreeting() {
         val reference = "안녕하세요 반갑습니다"
         val typed = "안ㄴ다하세요 반갑습니다"

@@ -1,9 +1,16 @@
 package pe.aioo.openmoa
 
+import android.content.Intent
 import android.view.View
 import android.widget.TextView
+import android.widget.EditText
 import androidx.core.view.descendants
 import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import pe.aioo.openmoa.config.manualLengthKey
+import pe.aioo.openmoa.hangul.LengthCalibration
+import pe.aioo.openmoa.hangul.SentenceStroke
+import pe.aioo.openmoa.stats.SentenceMeasurements
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
@@ -19,6 +26,58 @@ import pe.aioo.openmoa.stats.DensityMap
 import pe.aioo.openmoa.view.EditableKey
 
 class SettingsNavigationTest {
+    @Test fun guidedTrialRestoresManualLengthAfterRecreation() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.keyboardPreferences
+        val hand = prefs.calibrationHand()
+        val profile = context.keyboardProfile
+        val scope = "$profile.$hand"
+        val manual = manualLengthKey(profile, hand)
+        val length = "distance.$scope.*"
+        val store = context.getSharedPreferences("practice_samples", 0)
+        check(store.all.keys.none { it.startsWith("sentence.$scope.") })
+        check(!prefs.contains(length) && !prefs.contains(manual) && !prefs.contains("lengthEnabled.$scope"))
+        val records = SentenceMeasurements(store, scope)
+        try {
+            prefs.edit().putInt(manual, 24).apply()
+            repeat(LengthCalibration.ROUNDS) {
+                records.add(SentenceStroke(null, "ㄱ", null, emptyList(), 3f, expectedTap = true))
+                records.add(SentenceStroke(null, "ㄱ", null, emptyList(), 17f, expectedTap = false))
+            }
+            val intent = Intent(context, PracticeActivity::class.java)
+                .putExtra("guidedProfile", profile).putExtra("showResult", true)
+            ActivityScenario.launch<PracticeActivity>(intent).use { scenario ->
+                scenario.onActivity {
+                    assertEquals(24, prefs.getInt(manual, 0))
+                    assertFalse(prefs.contains(length))
+                    val views = it.findViewById<android.view.ViewGroup>(android.R.id.content)
+                    val input = views.descendants.filterIsInstance<EditText>().single()
+                    val prompt = (input.parent as android.view.ViewGroup).let { page ->
+                        (page.getChildAt(page.indexOfChild(input) - 1) as TextView).text
+                    }
+                    input.setText(prompt)
+                    it.choose("보정 적용하기")
+                    assertEquals(10, prefs.getInt(length, 0))
+                    assertFalse(prefs.contains(manual))
+                }
+                scenario.recreate()
+                scenario.onActivity {
+                    val views = it.findViewById<android.view.ViewGroup>(android.R.id.content)
+                    views.descendants.filterIsInstance<EditText>().single().setText("ㅋ")
+                    it.choose("오류율 비교하기")
+                    assertTrue(views.descendants.filterIsInstance<TextView>().any { v -> v.text.contains("오류가 늘었어요") })
+                    it.choose("이전 설정으로 복원")
+                    assertEquals(24, prefs.getInt(manual, 0))
+                    assertFalse(prefs.contains(length))
+                    assertTrue(records.count > 0)
+                }
+            }
+        } finally {
+            prefs.edit().remove(manual).remove(length).apply()
+            records.clear()
+        }
+    }
+
     @Test fun calibrationSwitchesRestoreSavedValuesIndependently() {
         ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
@@ -37,7 +96,7 @@ class SettingsNavigationTest {
                     prefs.edit().putStringSet(rules, setOf(edge.encode())).putInt(length, 47)
                         .putBoolean("adaptiveEnabled.$scope", false).remove("codaEnabled.$scope")
                         .remove("lengthEnabled.$scope").apply()
-                    activity.choose("보정과 통계")
+                    activity.choose("고급 설정")
                     assertTrue(board().codaBoundaries.isEmpty())
                     activity.choose("홑받침 전용 경계 사용")
                     assertTrue(edge in board().codaBoundaries)
@@ -66,7 +125,7 @@ class SettingsNavigationTest {
         }
     }
 
-    private fun SettingsActivity.choose(label: String) {
+    private fun KeyboardSettingsScreen.choose(label: String) {
         val root = findViewById<android.view.ViewGroup>(android.R.id.content)
         val text = root.descendants.filterIsInstance<TextView>().first { it.text.toString() == label }
         generateSequence<View>(text) { it.parent as? View }.first { it.isClickable }.performClick()
@@ -84,7 +143,7 @@ class SettingsNavigationTest {
                 scenario.onActivity { activity ->
                     val root = activity.findViewById<android.view.ViewGroup>(android.R.id.content)
                     assertFalse(root.descendants.any { it is ContactBoard })
-                    activity.choose("보정과 통계")
+                    activity.choose("고급 설정")
                     activity.choose("타점 지도 보기")
                     val board = activity.map().board
                     val bins = activity.getSharedPreferences("gesture_counts", 0)
@@ -127,7 +186,7 @@ class SettingsNavigationTest {
     @Test fun measuredFrequencyUsesTheHitEvenWhenThePromptAskedForAnotherKey() {
         ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                activity.choose("보정과 통계")
+                activity.choose("고급 설정")
                 activity.choose("타점 지도 보기")
                 val home = activity.findViewById<android.view.ViewGroup>(android.R.id.content)
                     .descendants.filterIsInstance<ContactBoard>().single()
@@ -147,7 +206,7 @@ class SettingsNavigationTest {
             var previousHold: String? = null
             try {
                 scenario.onActivity { activity ->
-                    activity.choose("입력과 자판")
+                    activity.choose("키 편집")
                     activity.choose("영문 자판")
                     val key = activity.findViewById<EditableKey>(R.id.vKey)
                     width = key.geometryPrefix + KeyDimension.WIDTH.name

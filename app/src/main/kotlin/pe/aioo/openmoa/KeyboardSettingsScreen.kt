@@ -1,6 +1,7 @@
 package pe.aioo.openmoa
 
 import android.app.Activity
+import pe.aioo.openmoa.config.keyboardPreferences
 import android.os.Bundle
 import android.view.View
 import android.view.WindowInsets
@@ -25,6 +26,30 @@ abstract class KeyboardSettingsScreen : Activity() {
             content.setPadding(safe.left, safe.top, safe.right, safe.bottom)
             insets
         }
+    }
+
+    protected fun snapshot(names: Collection<String>): Bundle {
+        val values = keyboardPreferences.all
+        return Bundle().apply {
+            for (name in names) when (val old = values[name]) {
+                is Boolean -> putBoolean(name, old)
+                is Int -> putInt(name, old)
+                is Set<*> -> putStringArrayList(name, ArrayList(old.filterIsInstance<String>().sorted()))
+                else -> putString(name, old as? String)
+            }
+        }
+    }
+
+    protected fun restoreValues(before: Bundle) {
+        val changes = keyboardPreferences.edit()
+        for (name in before.keySet()) when (val old = before.get(name)) {
+            is Boolean -> changes.putBoolean(name, old)
+            is Int -> changes.putInt(name, old)
+            is String -> changes.putString(name, old)
+            is ArrayList<*> -> changes.putStringSet(name, old.filterIsInstance<String>().toSet())
+            else -> changes.remove(name)
+        }
+        changes.apply()
     }
 
     protected fun handlePageBack(enabled: Boolean, action: () -> Unit) {
