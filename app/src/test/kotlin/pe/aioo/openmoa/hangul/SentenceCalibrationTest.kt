@@ -61,6 +61,12 @@ class SentenceCalibrationTest {
         val fit = SentenceCalibration(samples).fit(SwipeAngles())
         assertNotNull(fit)
         assertEquals(0, fit!!.checked)
+        assertFalse(fit.recommend)
+        val oneSide = samples.map { if (it.promptedDirection == direction) it.copy(angles = listOf(235.0)) else it } + List(10) { SentenceStroke('거', "ㄱ", "ㅓ", listOf(180.0), 25f) }
+        val partial = SentenceCalibration(oneSide).fit(SwipeAngles())!!
+        assertTrue(partial.checked > 0)
+        assertFalse(partial.covered)
+        assertFalse(partial.recommend)
     }
 
     @Test fun lengthFollowsExpectedTextEvenWhenRecognizerMisses() {

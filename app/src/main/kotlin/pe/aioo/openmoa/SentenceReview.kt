@@ -31,12 +31,13 @@ internal class SentenceReview(context: Context, val profile: String, val hand: A
     val trial = SentenceMeasurements(context.getSharedPreferences("practice_samples", 0), scope)
     val baseline = current.sectorEdges().joinToString(",")
     val excluded = CONSONANTS.map(Char::toString).filter { prefs.contains("calibrated.$scope.$it") }.toSet()
-    val frozen = trial.shadowEnds != null && trial.shadowBaseline == baseline &&
+    private val sameTrial = trial.shadowEnds != null && trial.shadowBaseline == baseline &&
         trial.trainingCount in 0..data.size && trial.excludedAngleKeys == excluded
+    private val previousFit = if (sameTrial)
+        SentenceCalibration(data.take(trial.trainingCount), useAngle = { it !in excluded }).fit(current) else null
+    val frozen = previousFit?.recommend == true && previousFit.angles.encodedEnds() == trial.shadowEnds
     val trainingCount = if (frozen) trial.trainingCount else data.size
-    val training = if (trainingCount == data.size) analysis else
-        SentenceCalibration(data.take(trainingCount), useAngle = { it !in excluded })
-    val angleFit = training.fit(current)
+    val angleFit = if (frozen) previousFit else analysis.fit(current)
     val angle = angleFit?.angles?.takeIf { proposed -> current.directions.indices.any { abs(current.end(it) - proposed.end(it)) > .000001 } }
     val currentLength = context.keyDistanceDp(profile, "*", hand).roundToInt()
     val length = analysis.length()
@@ -67,7 +68,7 @@ internal class SentenceReview(context: Context, val profile: String, val hand: A
     val paired = data.drop(trainingCount).filter { it.shadowVowel != null && it.sameKey && it.expectedTap == false }
     val recoveredVowels = paired.count { !it.matches && it.shadowVowel == it.intendedVowel }
     val lostVowels = paired.count { it.matches && it.shadowVowel != it.intendedVowel }
-    val recommendAngle get() = angle != null && lostVowels <= recoveredVowels && (angleFit == null || angleFit.after >= angleFit.before)
+    val recommendAngle get() = angle != null && angleFit?.recommend == true && lostVowels == 0
     val recommendationCount get() = listOf(recommendAngle, proposedLength != null, proposedReturn != null, boundary != null || grid != null).count { it }
     val hasSavedLength = prefs.contains(manualLengthKey(profile, hand)) || prefs.contains(lengthKey) ||
         keyLengths.isNotEmpty() || keyReturnLengths.isNotEmpty() || prefs.contains(returnLengthKey) || prefs.contains("gestureDistance")

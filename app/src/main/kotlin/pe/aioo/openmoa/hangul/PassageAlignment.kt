@@ -3,10 +3,10 @@ package pe.aioo.openmoa.hangul
 import kotlin.math.abs
 
 /** Match what has been typed against a prefix of the passage; the unread suffix is free. */
-internal data class PassageAlignment(val typedErrors: List<Int>, val promptErrors: List<Int>, val anchoredCursor: Int?) {
+internal data class PassageAlignment(val typedErrors: List<Int>, val promptErrors: List<Int>, val anchoredCursor: Int?, val fullDistance: Int) {
     companion object {
         fun compare(prompt: String, typed: String): PassageAlignment? {
-            if (prompt.startsWith(typed)) return PassageAlignment(emptyList(), emptyList(), typed.length)
+            if (prompt.startsWith(typed)) return PassageAlignment(emptyList(), emptyList(), typed.length, prompt.length - typed.length)
             if (typed.length > 2 * prompt.length + 8) return null
             val cost = Array(typed.length + 1) { IntArray(prompt.length + 1) }
             for (i in typed.indices) cost[i + 1][0] = i + 1
@@ -32,7 +32,7 @@ internal data class PassageAlignment(val typedErrors: List<Int>, val promptError
                     else -> missing.add(--j)
                 }
             }
-            return PassageAlignment(extra.asReversed(), missing.asReversed(), anchored)
+            return PassageAlignment(extra.asReversed(), missing.asReversed(), anchored, last.last())
         }
     }
 }

@@ -36,7 +36,8 @@ class SettingsActivity : KeyboardSettingsScreen() {
     private var language = "ko"
     private var profile = "compact"
     private enum class Section(val title: String) {
-        INPUT("입력과 자판"), THEME("테마"), CLIPS("클립보드"), ACCURACY("보정과 통계")
+        FIT("내 손에 맞추기"), INPUT("입력 및 제스처"), BOARD("자판 크기와 배치"), KEYS("키 편집"),
+        THEME("테마"), CLIPS("클립보드"), STATS("입력 통계 및 기록"), ACCURACY("고급 설정")
     }
     private var section: Section? = null
     private var mapOpen = false
@@ -59,9 +60,6 @@ class SettingsActivity : KeyboardSettingsScreen() {
     private var themeEditor: KeyboardThemeEditor? = null
     private var editor = false
     private var undo: Bundle? = null
-    private var calibrationUndo: Bundle? = null
-    private var calibrationApplied: Bundle? = null
-    private var undoScope: String? = null
     private var undoKey = View.NO_ID
     private var undoButton: Button? = null
     private var field = KeyDimension.WIDTH
@@ -83,9 +81,6 @@ class SettingsActivity : KeyboardSettingsScreen() {
         mapOpen = state?.getBoolean("mapOpen") ?: false
         ordinarySource = state?.takeIf { it.containsKey("ordinarySource") }?.getBoolean("ordinarySource")
         state?.getBundle("scroll")?.let(scrollPositions::putAll)
-        calibrationUndo = state?.getBundle("calibrationUndo")
-        calibrationApplied = state?.getBundle("calibrationApplied")
-        undoScope = state?.getString("undoScope")
         undo = state?.getBundle("undo")
         undoKey = state?.getInt("undoKey", View.NO_ID) ?: View.NO_ID
         val draft = state?.getBundle("themeDraft")
@@ -103,9 +98,6 @@ class SettingsActivity : KeyboardSettingsScreen() {
         out.putString("viewedProfile", viewedProfile)
         out.putString("viewedHand", viewedHand?.name)
         ordinarySource?.let { out.putBoolean("ordinarySource", it) }
-        out.putBundle("calibrationUndo", calibrationUndo)
-        out.putBundle("calibrationApplied", calibrationApplied)
-        out.putString("undoScope", undoScope)
         out.putBundle("undo", undo)
         out.putInt("undoKey", undoKey)
         out.putString("language", language)
@@ -410,27 +402,6 @@ class SettingsActivity : KeyboardSettingsScreen() {
         }
         if (step == 4) {
             panel.addView(input, -1, -2)
-            val summary = currentReview()
-            val badge = if (summary.applied) "적용 중" else "기본값"
-            val header = row(panel).apply { gravity = Gravity.CENTER_VERTICAL }
-            heading(header, "보정").layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-            statusBadge(header, badge, summary.applied)
-            text(panel, if (summary.applied) "현재 손과 화면에 맞춘 보정을 쓰고 있어요." else "기본 경계를 쓰고 있어요.", 15)
-            val count = summary.recommendationCount
-            val numbers = row(panel)
-            for ((label, value) in listOf("손" to prefs.calibrationHand().label, "화면" to profileName(keyboardProfile), "추천" to "${count}건")) {
-                val cell = column().apply { setPadding(0, dp(8), 0, dp(4)) }
-                numbers.addView(cell, LinearLayout.LayoutParams(0, -2, 1f))
-                text(cell, label, 13, R.color.settings_secondary)
-                text(cell, value, 15, if (label == "추천" && count > 0) R.color.settings_accent else R.color.settings_ink)
-            }
-            settingRow(panel, if (count > 0) "추천 ${count}건 확인하기" else "자세히") {
-                section = Section.ACCURACY
-                viewedProfile = null
-                viewedHand = null
-                if (count > 0) ordinarySource = false
-                render()
-            }
             return
         }
         text(panel, "시작하기 · $step / 3", 14, R.color.settings_secondary)
@@ -505,7 +476,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
             return
         }
         if (wide) shell.orientation = LinearLayout.HORIZONTAL
-        val entry = section ?: if (wide) Section.INPUT else null
+        val entry = section ?: if (wide) Section.FIT else null
         if (wide || entry == null) {
             val home = pane(shell, "home", if (wide) dp(248) else -1, if (wide) -1 else 0, if (wide) 0f else 1f)
             pageTitle(home, "한획")
@@ -519,16 +490,21 @@ class SettingsActivity : KeyboardSettingsScreen() {
             val clips = ClipboardHistory(this)
             for (target in Section.entries) {
                 val value = when (target) {
-                    Section.INPUT -> "${profileName(keyboardProfile)} · ${(keyboardHeightPx(keyboardProfile) / resources.displayMetrics.density).roundToInt()}dp"
+                    Section.FIT -> "${prefs.calibrationHand().label} · ${profileName(keyboardProfile)} · " +
+                        if (currentReview().applied) "보정 적용 중" else "기본값"
+                    Section.INPUT -> "미리보기 · 진동 · 길게 누르기"
+                    Section.KEYS -> "한글 · 영문"
+                    Section.STATS -> if (prefs.getBoolean("statistics", false)) "기록 중" else "기록 안 함"
+                    Section.BOARD -> "${profileName(keyboardProfile)} · ${(keyboardHeightPx(keyboardProfile) / resources.displayMetrics.density).roundToInt()}dp"
                     Section.THEME -> themeName()
                     Section.CLIPS -> if (clips.enabled) "${clips.list().size}개 저장됨" else "기록 안 함"
-                    Section.ACCURACY -> if (currentReview().applied) "보정 적용 중" else "기본 경계"
+                    Section.ACCURACY -> "판정 경계 · 정밀 분석"
                 }
                 val icon = when (target) {
-                    Section.INPUT -> R.drawable.ic_adjust
+                    Section.INPUT, Section.KEYS, Section.BOARD, Section.FIT, Section.ACCURACY -> R.drawable.ic_adjust
                     Section.THEME -> R.drawable.ic_palette
                     Section.CLIPS -> R.drawable.ic_clipboard
-                    Section.ACCURACY -> R.drawable.ic_graph
+                    Section.STATS -> R.drawable.ic_graph
                 }
                 settingRow(list, target.title, value, target == entry, icon = icon) {
                     section = target
@@ -547,7 +523,10 @@ class SettingsActivity : KeyboardSettingsScreen() {
             return
         }
         when (entry) {
-            Section.INPUT -> { heading(page, "입력"); inputOptions(); heading(page, "자판 편집"); boardSettings() }
+            Section.FIT -> fitSettings()
+            Section.INPUT -> inputOptions()
+            Section.BOARD, Section.KEYS -> boardSettings(entry == Section.KEYS)
+            Section.STATS -> statisticsSettings()
             Section.THEME -> themeSettings()
             Section.CLIPS -> clipboardSettings()
             Section.ACCURACY -> accuracySettings()
@@ -668,7 +647,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
         }
     }
 
-    private fun boardSettings() {
+    private fun boardSettings(editKeys: Boolean) {
         val profiles = listOf("compact", "wide")
         text(page, "바꿀 화면", 14, R.color.settings_secondary)
         val targets = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
@@ -681,10 +660,14 @@ class SettingsActivity : KeyboardSettingsScreen() {
                 setOnClickListener { profile = target; render() }
             }, RadioGroup.LayoutParams(0, -2, 1f))
         }
+        if (editKeys) {
+            val keys = settingGroup(page)
+            settingRow(keys, "한글 자판", "자음·모음 키와 배치") { openEditor("ko") }
+            settingRow(keys, "영문 자판", "알파벳·숫자 키와 배치") { openEditor("en") }
+            return
+        }
         text(page, "크기와 배치는 바로 저장돼요. ${profileName(profile)}에 적용돼요.", 14, R.color.settings_secondary)
         val boards = settingGroup(page)
-        settingRow(boards, "한글 자판", "자음·모음 키와 배치") { openEditor("ko") }
-        settingRow(boards, "영문 자판", "알파벳·숫자 키와 배치") { openEditor("en") }
         if (profile == "wide") {
             toggle(boards, "가운데 자판의 커서패드를 왼쪽에 배치", prefs.cursorPadOnLeft) {
                 prefs.cursorPadOnLeft = it
@@ -821,53 +804,11 @@ class SettingsActivity : KeyboardSettingsScreen() {
         })
         if (review.keyReturnLengths.isNotEmpty()) description("키별 되돌림 길이 · ${review.keyReturnLengths.toList().joinToString(" ")}")
         if (lengthOn && prefs.contains(review.returnLengthKey)) description("공통 되돌림 길이 · ${review.currentReturn}dp")
-        val daily = dailySource()
-        val suggestions = if (daily) 0 else review.recommendationCount
-        val recommendation = settingGroup(page)
-        if (suggestions > 0) {
-            recommendation.setPadding(dp(16), dp(12), dp(16), dp(12))
-            recommendation.background = surface(getColor(R.color.settings_surface), accent)
-            val targets = listOfNotNull("긋기 각도".takeIf { review.recommendAngle },
-                "키 경계".takeIf { review.grid != null || review.boundary != null }, "긋기 길이".takeIf { review.proposedLength != null },
-                "되돌림 길이".takeIf { review.proposedReturn != null })
-            heading(recommendation, "추천 · ${targets.joinToString(", ")}")
-            text(recommendation, "적용 전", 13, R.color.settings_accent)
-            text(recommendation, "측정한 획 ${review.data.size}회와 타점 ${review.contacts.size}개를 기준으로 계산했어요.", 15)
-            review.boundary?.let { text(recommendation, "${it.donor} 쪽으로 ${it.target}의 판정 범위를 ${it.percent}% 넓혀요.", 15) }
-            review.proposedLength?.let { text(recommendation, "긋기 길이  ${review.currentLength}dp → ${it}dp", 15) }
-            review.proposedReturn?.let { text(recommendation, "되돌림 길이  ${review.currentReturn}dp → ${it}dp", 15) }
-            if (review.paired.isNotEmpty()) text(recommendation,
-                "후속 모음 ${review.paired.size}회 · 바로잡히는 오타 ${review.recoveredVowels}회 · 새로 생기는 오타 ${review.lostVowels}회", 15)
-            if (isCurrent) {
-                button(recommendation, "이 값 적용하기") { applyRecommendation(review) }.apply {
-                    backgroundTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.settings_ink))
-                    setTextColor(getColor(R.color.settings_surface))
-                }
-            } else if (displayScope == keyboardProfile) settingRow(recommendation, "손 전환과 적용 확인하기") { openResults() }
-            else text(recommendation, "${profileName(displayScope)}에서 적용할 수 있어요.", 14)
-        } else if (daily) {
-            text(recommendation, "이 손과 배치의 평소 입력 타점 ${review.board.ordinaryCount()}회", 15)
-            settingRow(recommendation, "문장 측정 추천 보기", "${review.recommendationCount}건") { ordinarySource = false; render() }
-        } else text(recommendation, "추천할 변경이 없어요. 측정 문장을 더 입력하면 다시 확인해요.", 15)
-        val applied = calibrationApplied
-        val previous = calibrationUndo
-        if (undoScope == review.scope && applied != null && previous != null && applied.keySet().all { prefs.all[it] == applied.get(it) }) {
-            button(page, "방금 적용한 보정 되돌리기") {
-                if (applied.keySet().all { prefs.all[it] == applied.get(it) }) restoreValues(previous)
-                calibrationUndo = null
-                calibrationApplied = null
-                render()
-            }
-        }
         settingRow(page, "타점 지도 보기", "${hand.label} · ${profileName(displayScope)}") { mapOpen = true; render() }
         toggle(page, "경계 보정 시 빨간 표시", prefs.getBoolean(DEBUG_BOUNDARY_FEEDBACK, false)) {
             prefs.edit().putBoolean(DEBUG_BOUNDARY_FEEDBACK, it).apply()
         }
         if (displayScope == keyboardProfile) settingRow(page, "측정 결과와 보정 조정") { openResults() }
-        toggle(page, "평소 입력 기록하기", prefs.getBoolean("statistics", false)) {
-            prefs.edit().putBoolean("statistics", it).apply()
-        }
-        text(page, "누른 위치와 긋기, 홑받침 음절과 고쳐 쓴 음절 쌍의 횟수를 이 기기에 기록해요.", 14, R.color.settings_secondary)
         if (isCurrent && board.supportsDeleteCheck) {
             if (board.usingDeleteEdge) settingRow(page, "지우기 보정 해제…", "이 위치의 경계를 되돌려요. 측정 기록은 남아요.", kind = RowKind.DELETE) {
                 AlertDialog.Builder(this).setMessage("이 위치의 지우기 보정을 해제할까요?").setNegativeButton("취소", null)
@@ -876,21 +817,6 @@ class SettingsActivity : KeyboardSettingsScreen() {
                 startActivity(android.content.Intent(this, PracticeActivity::class.java).putExtra("deleteEdgeCheck", true))
             } }
         }
-        val settings = settingGroup(page)
-        settingRow(settings, "입력 손과 수동 보정", "긋기 방향과 길이 조절") {
-            startActivity(android.content.Intent(this, MoaSettingsActivity::class.java))
-        }
-        heading(page, "평소 입력 기록")
-        val history = settingGroup(page)
-        settingRow(history, "기록 보기", "저장된 타점 ${InputStatistics(this).recordedTouches()}회 · 모든 화면") { showStatistics() }
-        heading(page, "측정")
-        val practice = settingGroup(page)
-        settingRow(practice, "문장으로 측정", "제시문과 실제 입력 비교") { withKeyboard {
-            startActivity(android.content.Intent(this, PracticeActivity::class.java))
-        } }
-        settingRow(practice, "방향 지정 측정", "자음별 긋기 방향 연습") { withKeyboard {
-            startActivity(android.content.Intent(this, PracticeActivity::class.java).putExtra("directionCheck", true))
-        } }
         val records = SentenceMeasurements(getSharedPreferences("practice_samples", MODE_PRIVATE), review.scope)
         val reset = settingGroup(page)
         settingRow(reset, "문장 측정 기록 삭제…",
@@ -900,33 +826,54 @@ class SettingsActivity : KeyboardSettingsScreen() {
         }
     }
 
-    private fun applyRecommendation(review: SentenceReview) {
-        val changes = prefs.edit()
-        val names = mutableListOf<String>()
-        if (review.recommendAngle) review.angle?.let {
-            val manual = manualAngleKey(review.profile, review.hand)
-            names.addAll(listOf(review.angleKey, manual))
-            changes.remove(manual).putString(review.angleKey, it.encodedEnds())
+    private fun statisticsSettings() {
+        toggle(page, "평소 입력 기록하기", prefs.getBoolean("statistics", false)) {
+            prefs.edit().putBoolean("statistics", it).apply()
         }
-        review.proposedLength?.let {
-            val manual = manualLengthKey(review.profile, review.hand)
-            val enabledKey = "lengthEnabled.${review.scope}"
-            names.addAll(listOf(review.lengthKey, manual, enabledKey))
-            changes.remove(enabledKey).remove(manual).putInt(review.lengthKey, it)
+        text(page, "누른 위치와 긋기, 홑받침 음절과 고쳐 쓴 음절 쌍의 횟수를 이 기기에 기록해요. 켜 두면 자주 고쳐 쓴 이웃 키를 보정 문장에 우선 넣어요.", 14, R.color.settings_secondary)
+        settingRow(settingGroup(page), "기록 보기", "저장된 타점 ${InputStatistics(this).recordedTouches()}회 · 모든 화면") { showStatistics() }
+    }
+
+    private fun fitSettings() {
+        val hand = prefs.calibrationHand()
+        val hands = listOf(AnglePreset.LEFT, AnglePreset.BOTH, AnglePreset.RIGHT)
+        val review = currentReview()
+        val panel = settingGroup(page)
+        settingRow(panel, "입력에 쓰는 손", hand.label, kind = RowKind.CHOOSE) {
+            choices("입력에 쓰는 손", hands.map { it.label }, hands.indexOf(hand)) { index ->
+                if (hands[index] != hand) {
+                    prefs.edit().putString("anglePreset", hands[index].name).apply()
+                    render()
+                }
+            }
         }
-        review.boundary?.let { names.add(review.touchKey); changes.putString(review.touchKey, it.encode()) }
-        review.proposedReturn?.let {
-            val enabled = "lengthEnabled.${review.scope}"
-            names.addAll(listOf(review.returnLengthKey, enabled))
-            changes.remove(enabled).putInt(review.returnLengthKey, it)
+        heading(page, "${profileName(keyboardProfile)} · ${if (review.applied) "보정 적용 중" else "기본값"}")
+        text(page, "평소처럼 문장을 입력하면 누르는 위치와 긋는 습관을 분석해요. 결과를 보고 적용할 수 있어요.", 16)
+        fun measure(results: Boolean) {
+            startActivity(android.content.Intent(this, PracticeActivity::class.java)
+                .putExtra("guidedProfile", keyboardProfile).putExtra("reviewHand", hand.name)
+                .putExtra("showResult", results))
         }
-        review.grid?.let { names.add(review.gridKey); changes.putString(review.gridKey, "${it.x},${it.y}") }
-        if (names.isEmpty()) return
-        calibrationUndo = snapshot(names)
-        undoScope = review.scope
-        changes.apply()
-        calibrationApplied = snapshot(names)
-        render()
+        button(page, "보정 시작하기") { withKeyboard { measure(false) } }.apply {
+            gravity = Gravity.CENTER
+            backgroundTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.settings_ink))
+            setTextColor(getColor(R.color.settings_surface))
+        }
+        if (review.data.isNotEmpty() || review.contacts.isNotEmpty()) {
+            settingRow(page, "측정 결과 보기", "${hand.label} · ${profileName(keyboardProfile)}") { withKeyboard { measure(true) } }
+        }
+        heading(page, "정밀 보정")
+        val tools = settingGroup(page)
+        settingRow(tools, "방향 지정 측정", "자음별로 긋기 방향 확인") { withKeyboard {
+            startActivity(android.content.Intent(this, PracticeActivity::class.java).putExtra("directionCheck", true))
+        } }
+        settingRow(tools, "직접 조절", "긋기 방향과 길이") {
+            startActivity(android.content.Intent(this, MoaSettingsActivity::class.java))
+        }
+        settingRow(tools, "자세한 분석 보기", "타점 지도와 개별 키 측정") {
+            startActivity(android.content.Intent(this, PracticeActivity::class.java)
+                .putExtra("showResult", true).putExtra("ordinarySource", false))
+        }
     }
 
     private fun chooseScope() {
@@ -1196,28 +1143,6 @@ class SettingsActivity : KeyboardSettingsScreen() {
         undo = snapshot(names)
         undoKey = keyId
         undoButton?.apply { isEnabled = true; alpha = 1f }
-    }
-
-    private fun snapshot(names: List<String>): Bundle {
-        val values = prefs.all
-        return Bundle().apply {
-            for (name in names) when (val old = values[name]) {
-                is Boolean -> putBoolean(name, old)
-                is Int -> putInt(name, old)
-                else -> putString(name, old as? String)
-            }
-        }
-    }
-
-    private fun restoreValues(before: Bundle) {
-        val changes = prefs.edit()
-        for (name in before.keySet()) when (val old = before.get(name)) {
-            is Boolean -> changes.putBoolean(name, old)
-            is Int -> changes.putInt(name, old)
-            is String -> changes.putString(name, old)
-            else -> changes.remove(name)
-        }
-        changes.apply()
     }
 
     private fun restoreEdit() {

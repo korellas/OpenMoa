@@ -19,9 +19,9 @@ internal class SentenceCalibration(strokes: List<SentenceStroke>,
     }.filter { it.isNotEmpty() }
     fun anglesFor(d: SwipeDirection) = releases.mapNotNull { it[d] } + prompted[d].orEmpty()
 
-    data class Fit(val model: AngleDensity.Model, val before: Int, val after: Int, val checked: Int, val lost: Int, val marginGain: Double) {
+    data class Fit(val model: AngleDensity.Model, val before: Int, val after: Int, val checked: Int, val lost: Int, val marginGain: Double, val covered: Boolean) {
         val angles get() = model.angles
-        val recommend get() = lost == 0 && (after > before || marginGain >= 2)
+        val recommend get() = covered && checked > 0 && lost == 0 && (after > before || marginGain >= 2)
     }
 
     fun fit(current: SwipeAngles, minimum: Int = 3): Fit? {
@@ -55,7 +55,9 @@ internal class SentenceCalibration(strokes: List<SentenceStroke>,
         fun lowerMargin(angles: SwipeAngles) = groups.minOfOrNull { (d, entries) ->
             entries.map { margin(angles,d,it.value) }.sorted()[(entries.size-1)/4]
         } ?: 0.0
-        return Fit(model, score(current), score(proposal), observations.size, lost, lowerMargin(proposal) - lowerMargin(current))
+        return Fit(model, score(current), score(proposal), observations.size, lost,
+            lowerMargin(proposal) - lowerMargin(current),
+            changedDirections.all { direction -> observations.any { it.key == direction } })
     }
 
     fun length() = validatedDistance(taps, swipes)
