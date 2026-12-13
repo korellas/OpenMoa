@@ -117,7 +117,7 @@ class InputStatistics internal constructor(private val counts: android.content.S
     fun backspace(time: Long, composingBeforeDelete: String?) {
         val stroke = last ?: return
         if (time - stroke.time !in 0..1500) { resetGesture(); return }
-        if (stroke.vowel in observedVowels) {
+        if (stroke.vowel in retryPairs) {
             vowelDeleteCount = when {
                 deletionAt == null && composingBeforeDelete == pe.aioo.openmoa.hangul.syllable(stroke.key, stroke.vowel) -> 1
                 vowelDeleteCount == 1 && composingBeforeDelete == stroke.key -> 2
@@ -130,14 +130,14 @@ class InputStatistics internal constructor(private val counts: android.content.S
     fun stroke(next: KeyStroke) {
         val previous = last
         val deletion = deletionAt
-        val prefix = if (next.profile == "wide") "펼친 화면" else "커버 · 일반 화면"
+        val prefix = storedScreen(next.profile)
         val labels = mutableListOf("자음 입력")
         next.edge?.let { labels.add("키 경계 · ${next.key} $it") }
         next.boundary?.let { labels.add("방향 경계 · $it") }
         if (next.shortStroke) labels.add("최소 거리 직전")
         if (previous != null && deletion != null && next.time - deletion in 0..1500) {
             previous.correction(next)?.let {
-                labels.add("수정 후보 · $it")
+                labels.add(CORRECTION + it)
                 if (previous.key != next.key && next.layoutScope != null)
                     increment(signalKey(next.layoutScope, previous.key, next.key, "retry"))
             }
@@ -157,10 +157,10 @@ class InputStatistics internal constructor(private val counts: android.content.S
                 add("finalDirection.${(pe.aioo.openmoa.hangul.SwipeAngles.wrap(angle + 22.5) / 45).toInt()}", 1)
                 add("thresholdPermilleSum", kotlin.math.round(ratio * 1000.0).toLong())
             }
-            if (next.vowel in observedVowels) {
+            if (next.vowel in retryPairs) {
                 countVowel(next, "recognized")
                 if (previous != null && previous.key == next.key && previous.distributionScope == scope &&
-                    previous.vowel in observedVowels && previous.vowel != next.vowel && vowelDeleteCount > 0 &&
+                    retryPairs[previous.vowel] == next.vowel && vowelDeleteCount > 0 &&
                     deletion != null && next.time - deletion in 0..1500) countVowel(previous, "retyped")
             }
             fun record(kind: String, bin: Int) {
@@ -215,7 +215,12 @@ class InputStatistics internal constructor(private val counts: android.content.S
     fun clear() { counts.edit().clear().apply(); resetSession() }
 
     companion object {
-        internal val observedVowels = listOf("ㅙ", "ㅕ")
+        private fun storedScreen(profile: String) = if (profile == "wide") "펼친 화면" else "커버 · 일반 화면"
+        private const val CORRECTION = "수정 후보 · "
+        internal fun correctionPrefix(profile: String) = "${storedScreen(profile)} / $CORRECTION"
+
+        // Existing retry counters identify the source vowel only, with one destination per source.
+        internal val retryPairs = mapOf("ㅙ" to "ㅕ", "ㅕ" to "ㅙ")
         internal const val ANGLE_BINS = 72
         internal const val LENGTH_BINS = 65
         internal fun angleBin(v: Double) = pe.aioo.openmoa.view.AngleHistogram.index(v)

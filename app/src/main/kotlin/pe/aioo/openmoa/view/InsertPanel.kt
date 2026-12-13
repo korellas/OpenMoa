@@ -18,6 +18,8 @@ import pe.aioo.openmoa.config.keyboardPreferences
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
+private const val IMGBB_PACKAGE = "com.example.imgbbshare"
+
 class InsertPanel(
     context: Context, private val history: ClipboardHistory, private val images: Boolean,
     private val insertImage: (Uri, String) -> Boolean, private val pasteImage: (Uri, Boolean) -> Boolean,
@@ -27,9 +29,10 @@ class InsertPanel(
     private val cache = LruCache<Uri, Bitmap>(24)
     private val labelColor = MaterialColors.getColor(context, R.attr.keyForeground, -1)
     private val surfaceColor = MaterialColors.getColor(context, R.attr.keyBackground, 0)
-    private val source = Uri.parse("content://com.example.imgbbshare.keyboard")
+    private val source = Uri.parse("content://$IMGBB_PACKAGE.keyboard")
     private var preparing = false
-    private var photoFormat = "태그"
+    private enum class PhotoFormat(val label: String) { IMAGE("사진"), LINK("링크"), TAG("태그") }
+    private var photoFormat = PhotoFormat.TAG
     private val content = FrameLayout(context)
     private val closeButton = TextView(context)
     private fun dp(n: Int) = (n * resources.displayMetrics.density).roundToInt()
@@ -74,19 +77,19 @@ class InsertPanel(
     private fun photoControls() = LinearLayout(context).apply {
         gravity = Gravity.CENTER
         background = surface(surfaceColor)
-        for (format in listOf("사진", "링크", "태그")) addView(TextView(context).apply {
-            text = format
+        for (format in PhotoFormat.entries) addView(TextView(context).apply {
+            text = format.label
             textSize = 13f
             setTextColor(labelColor)
             gravity = Gravity.CENTER
             isSelected = format == photoFormat
             typeface = if (isSelected) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
             stateDescription = if (isSelected) "선택됨" else null
-            setOnClickListener {
+            setOnClickListener { selected ->
                 photoFormat = format
                 for (i in 0 until childCount) {
                     val label = getChildAt(i) as TextView
-                    label.isSelected = label.text == format
+                    label.isSelected = label === selected
                     label.typeface = if (label.isSelected) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
                     label.stateDescription = if (label.isSelected) "선택됨" else null
                 }
@@ -274,7 +277,10 @@ class InsertPanel(
         message("사진 불러오는 중…")
         worker.execute {
             val photos = runCatching {
-                check(context.packageManager.resolveContentProvider(source.authority!!, 0)?.packageName == "com.example.imgbbshare")
+                if (context.packageManager.resolveContentProvider(source.authority!!, 0)?.packageName != IMGBB_PACKAGE) {
+                    post { if (isAttachedToWindow) message("키보드 연동을 지원하는 ImgBB Share 앱을 설치해 주세요.") }
+                    return@execute
+                }
                 requireNotNull(context.contentResolver.query(Uri.withAppendedPath(source, "images"), null, null, null, null)).use { c ->
                     val id = c.getColumnIndexOrThrow("id")
                     val original = c.getColumnIndex("original")
@@ -288,10 +294,12 @@ class InsertPanel(
                         }
                     }
                 }
-            }.getOrNull()
+            }
             post {
-                if (isAttachedToWindow) {
-                    if (photos == null) message("ImgBB Share 사진을 불러올 수 없습니다") else showPhotos(photos)
+                if (!isAttachedToWindow) return@post
+                photos.fold(::showPhotos) { error ->
+                    message(if (error is SecurityException) "ImgBB Share에서 키보드의 사진 접근을 허용하지 않았습니다."
+                        else "ImgBB Share 사진을 불러올 수 없습니다.")
                 }
             }
         }
@@ -308,9 +316,9 @@ class InsertPanel(
             val uri = source.buildUpon().appendPath("thumbnails").appendPath(photo.id).build()
             Tile("ImgBB 사진 ${i + 1}", uri, tap = {
                 if (!preparing) when (photoFormat) {
-                    "사진" -> if (photo.original) preparePhoto(photo) else pasteLink(photo)
-                    "링크" -> insert(photo.url)
-                    else -> tag(photo)
+                    PhotoFormat.IMAGE -> if (photo.original) preparePhoto(photo) else pasteLink(photo)
+                    PhotoFormat.LINK -> insert(photo.url)
+                    PhotoFormat.TAG -> tag(photo)
                 }
             }, hold = { anchor ->
                 if (!preparing) choices(anchor, listOf(
@@ -339,7 +347,7 @@ class InsertPanel(
             val result = runCatching {
                 val data = requireNotNull(context.contentResolver.call(source, "preparePhoto", photo.id, null))
                 val uri = requireNotNull(data.getParcelable("uri", Uri::class.java))
-                require(uri.scheme == "content" && uri.authority == "com.example.imgbbshare.photos")
+                require(uri.scheme == "content" && uri.authority == "$IMGBB_PACKAGE.photos")
                 val mime = requireNotNull(data.getString("mime"))
                 require(mime.startsWith("image/"))
                 uri to mime

@@ -213,6 +213,7 @@ class HangulAssembler {
     }
 
     fun getUnresolved(): String? {
+        if (jamoList.size == 1) return jamoList.first()
         return if (jamoList.isEmpty()) {
             null
         } else {

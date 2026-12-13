@@ -37,7 +37,7 @@ internal class SentenceReview(context: Context, val profile: String, val hand: A
         SentenceCalibration(data.take(trial.trainingCount), useAngle = { it !in excluded }).fit(current) else null
     val frozen = previousFit?.recommend == true && previousFit.angles.encodedEnds() == trial.shadowEnds
     val trainingCount = if (frozen) trial.trainingCount else data.size
-    val angleFit = if (frozen) previousFit else analysis.fit(current)
+    val angleFit = if (frozen) previousFit else if (data.isEmpty()) null else analysis.fit(current)
     val angle = angleFit?.angles?.takeIf { proposed -> current.directions.indices.any { abs(current.end(it) - proposed.end(it)) > .000001 } }
     val currentLength = context.keyDistanceDp(profile, "*", hand).roundToInt()
     val length = analysis.length()
@@ -49,7 +49,7 @@ internal class SentenceReview(context: Context, val profile: String, val hand: A
     val gridKey = "touchGrid.$scope"
     val savedGrid = pe.aioo.openmoa.stats.GridShift.decode(prefs.getString(gridKey, null))
     val geometry = board.board.gridGeometry()
-    val fitting get() = !hasAutomatic && savedGrid == null && savedBoundary == null && recovered == null
+    val fitting get() = commonContacts.isNotEmpty() && !hasAutomatic && savedGrid == null && savedBoundary == null && recovered == null
     val gridAssessment = if (fitting) geometry.assess(commonContacts) else null
     val grid = gridAssessment?.shift
     val local = if (fitting && grid == null) geometry.localFit(commonContacts, board.board::supports) else null

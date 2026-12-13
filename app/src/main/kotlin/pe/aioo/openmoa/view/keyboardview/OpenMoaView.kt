@@ -4,11 +4,10 @@ import android.annotation.SuppressLint
 import pe.aioo.openmoa.view.sendKeyMessage
 import android.content.Context
 import android.util.AttributeSet
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import androidx.constraintlayout.widget.ConstraintLayout
 import pe.aioo.openmoa.R
-import pe.aioo.openmoa.config.Config
+import pe.aioo.openmoa.view.keyPressFeedback
 import pe.aioo.openmoa.view.message.SpecialKey
 import pe.aioo.openmoa.databinding.OpenMoaViewBinding
 import pe.aioo.openmoa.view.keytouchlistener.CrossKeyTouchListener
@@ -150,7 +149,7 @@ class OpenMoaView : ConstraintLayout {
                                 binding.iKey.isPressed = key === binding.iKey
                                 binding.euKey.isPressed = key === binding.euKey
                                 binding.araeaKey.isPressed = key === binding.araeaKey
-                                if (Config.hapticFeedback) key.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_PRESS)
+                                key.keyPressFeedback()
                                 if (moeum != null) sendKeyMessage(StringKeyMessage(moeum))
                             }
                             touchedMoeum = vowel

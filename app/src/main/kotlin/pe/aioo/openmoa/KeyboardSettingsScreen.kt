@@ -1,6 +1,9 @@
 package pe.aioo.openmoa
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.text.InputType
+import android.widget.EditText
 import pe.aioo.openmoa.config.keyboardPreferences
 import android.os.Bundle
 import android.view.View
@@ -25,6 +28,25 @@ abstract class KeyboardSettingsScreen : Activity() {
                 WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
             content.setPadding(safe.left, safe.top, safe.right, safe.bottom)
             insets
+        }
+    }
+
+    protected fun editLength(title: String, initial: Int, save: (Int) -> Unit) {
+        val field = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setSingleLine()
+            setText(initial.toString())
+            selectAll()
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("$title (dp)").setView(field)
+            .setNegativeButton("취소", null).setPositiveButton("수동 길이 적용", null).show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val value = field.text.toString().toIntOrNull()
+            if (value == null || value < 1) field.error = "1 이상의 정수를 입력하세요"
+            else {
+                dialog.dismiss()
+                save(value)
+            }
         }
     }
 

@@ -104,18 +104,10 @@ class MoaSettingsActivity : KeyboardSettingsScreen() {
         option("각도 직접 조절") { anglePage = true; render() }
         if (prefs.contains(manualAngle)) option("수동 각도 해제") { prefs.edit().remove(manualAngle).apply(); render() }
         option("길이 직접 조절") {
-            val field = EditText(this).apply {
-                inputType = android.text.InputType.TYPE_CLASS_NUMBER
-                setSingleLine(); setText(length.toString()); selectAll()
+            editLength("긋기 길이", length) { value ->
+                prefs.edit().remove("lengthEnabled.$scope").putInt(manualLength,value).apply()
+                render()
             }
-            val dialog = AlertDialog.Builder(this).setTitle("긋기 길이 (dp)").setView(field)
-                .setNegativeButton("취소",null).setPositiveButton("수동 길이 적용",null).create()
-            dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val value = field.text.toString().toIntOrNull()
-                if (value == null || value < 1) field.error = "1 이상의 정수를 입력하세요"
-                else { prefs.edit().remove("lengthEnabled.$scope").putInt(manualLength,value).apply(); dialog.dismiss(); render() }
-            } }
-            dialog.show()
         }
         if (prefs.contains(manualLength)) option("수동 길이 해제") { prefs.edit().remove(manualLength).apply(); render() }
 

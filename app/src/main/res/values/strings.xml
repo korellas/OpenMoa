@@ -40,7 +40,7 @@
     <string name="key_left">◀</string>
     <string name="key_mieum">ㅁ</string>
     <string name="key_minus">-</string>
-    <string name="key_next_format">%d/%d</string>
+    <string name="key_next_format">%1$d/%2$d</string>
     <string name="key_nieun">ㄴ</string>
     <string name="key_nine">9</string>
     <string name="key_one">1</string>

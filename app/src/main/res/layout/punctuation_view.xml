@@ -529,6 +529,7 @@
 
     <pe.aioo.openmoa.view.EditableKey
         android:id="@+id/hanjaNumberPunctuationKey"
+        app:holdFunction="HANJA"
         app:functionKey="true"
         style="@style/KeyStyle"
         android:text="123"

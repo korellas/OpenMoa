@@ -30,7 +30,7 @@ class CrossKeyTouchListener(
                 val distance = sqrt(
                     (currentX - startX).pow(2) + (currentY - startY).pow(2)
                 )
-                if (distance > Config.gestureThreshold) {
+                if (distance > Config.gestureThresholdDp * view.resources.displayMetrics.density) {
                     val degree = (atan2(currentY - startY, currentX - startX) * 180f) / PI
                     startX = currentX
                     startY = currentY

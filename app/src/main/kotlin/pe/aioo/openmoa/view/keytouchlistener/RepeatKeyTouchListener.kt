@@ -12,10 +12,11 @@ import pe.aioo.openmoa.view.message.BaseKeyMessage
 
 class RepeatKeyTouchListener(
     context: Context,
+    private val canStart: () -> Boolean = { true },
     private val keyProvider: () -> BaseKeyMessage?,
 ) : BaseKeyTouchListener(context) {
 
-    constructor(context: Context, key: BaseKeyMessage) : this(context, { key })
+    constructor(context: Context, key: BaseKeyMessage) : this(context, keyProvider = { key })
 
     private var repeatingView: View? = null
     private val repeatKey = object : Runnable {
@@ -40,6 +41,7 @@ class RepeatKeyTouchListener(
         when (motionEvent.action) {
             MotionEvent.ACTION_DOWN -> {
                 endTimer()
+                if (!canStart()) return super.onTouch(view, motionEvent)
                 repeatingView = view
                 keyProvider()?.let(view::sendKeyMessage)
                 view.postDelayed(repeatKey, view.context.keyboardPreferences.holdDelayMs())

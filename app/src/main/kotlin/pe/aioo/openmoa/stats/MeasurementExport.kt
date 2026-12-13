@@ -5,7 +5,8 @@ import org.json.JSONObject
 import pe.aioo.openmoa.config.AnglePreset
 import pe.aioo.openmoa.config.keyAngles
 import pe.aioo.openmoa.config.calibrationHand
-import pe.aioo.openmoa.config.keyDistanceDp
+import pe.aioo.openmoa.config.keyDistancePx
+import pe.aioo.openmoa.config.keyReturnDistancePx
 import pe.aioo.openmoa.config.keyboardPreferences
 import pe.aioo.openmoa.view.KeyLayout
 
@@ -23,13 +24,18 @@ internal class MeasurementExport(profile: String, hand: AnglePreset, board: KeyL
         val settings = JSONObject()
         for (key in keys) {
             val angles = prefs.keyAngles(profile, key.defaultLabel, hand)
+            val outward = board.context.keyDistancePx(profile, key.defaultLabel, hand)
+            val returning = board.context.keyReturnDistancePx(profile, key.defaultLabel, hand, outward)
+            val density = board.resources.displayMetrics.density
             settings.put(key.defaultLabel, JSONObject()
                 .put("rectPx", JSONArray(listOf(key.left, key.top, key.right, key.bottom)))
                 .put("clockwiseSectorEndsDeg", JSONArray(angles.directions.indices.map(angles::end)))
                 .put("clockwiseSectorSplitsDeg", JSONArray(angles.directions.indices.map(angles::split)))
                 .put("keyAngleOverride", prefs.contains("calibrated.$scope.${key.defaultLabel}"))
                 .put("keyLengthOverride", prefs.contains("distance.$scope.${key.defaultLabel}"))
-                .put("swipeThresholdDp", board.context.keyDistanceDp(profile, key.defaultLabel, hand).toDouble()))
+                .put("keyReturnLengthOverride", prefs.contains("returnDistance.$scope.${key.defaultLabel}"))
+                .put("swipeThresholdDp", (outward / density).toDouble())
+                .put("returnThresholdDp", (returning / density).toDouble()))
         }
         val statistics = InputStatistics(board.context)
         val histograms = JSONObject()
@@ -45,7 +51,7 @@ internal class MeasurementExport(profile: String, hand: AnglePreset, board: KeyL
             if (bins.any { it > 0 }) histograms.put(key.defaultLabel, JSONArray(bins.toList()))
         }
         val vowelRetries = JSONArray()
-        for (key in keys.map { it.defaultLabel }) for (vowel in InputStatistics.observedVowels) {
+        for (key in keys.map { it.defaultLabel }) for ((vowel, replacement) in InputStatistics.retryPairs) {
             fun group(kind: String): JSONObject {
                 fun n(field: String) = statistics.vowelEvidence(board.touchMapScope,key,vowel,kind,field)
                 return JSONObject().put("count",n("count"))
@@ -54,7 +60,7 @@ internal class MeasurementExport(profile: String, hand: AnglePreset, board: KeyL
             }
             if (statistics.vowelEvidence(board.touchMapScope,key,vowel,"recognized") > 0)
                 vowelRetries.put(JSONObject().put("key",key).put("recognizedVowel",vowel)
-                    .put("replacementVowel",InputStatistics.observedVowels.single { it != vowel })
+                    .put("replacementVowel",replacement)
                     .put("allRecognitions",group("recognized")).put("afterDeleteRetypes",group("retyped")))
         }
         val signals = JSONArray()

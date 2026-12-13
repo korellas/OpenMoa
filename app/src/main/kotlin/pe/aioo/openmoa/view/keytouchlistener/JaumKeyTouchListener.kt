@@ -12,7 +12,7 @@ import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import com.google.android.material.color.MaterialColors
 import pe.aioo.openmoa.R
-import pe.aioo.openmoa.config.Config
+import pe.aioo.openmoa.config.keyboardHaptics
 import pe.aioo.openmoa.config.firstVowelHaptic
 import pe.aioo.openmoa.config.keyboardPreferences
 import pe.aioo.openmoa.config.keyboardProfile
@@ -80,6 +80,7 @@ class JaumKeyTouchListener(
     }
 
     private fun preview(anchor: View, vowel: String) {
+        if (!prefs.getBoolean("gesturePreview", true)) return
         val preview = anchor.keyboardFrame?.keyPreview ?: return
         val syllable = HangulAssembler().apply { appendJamo(key); appendJamo(vowel) }.getUnresolved() ?: return
         preview.show(anchor, syllable)
@@ -133,7 +134,7 @@ class JaumKeyTouchListener(
         }
         if (track(event.x, event.y)) changed = true
         if (changed) gesture?.vowel?.let { vowel ->
-            if (!hadVowel && Config.hapticFeedback && prefs.firstVowelHaptic) {
+            if (!hadVowel && prefs.keyboardHaptics && prefs.firstVowelHaptic) {
                 view.performHapticFeedback(HapticFeedbackConstants.SEGMENT_FREQUENT_TICK)
             }
             preview(view, vowel)

@@ -19,6 +19,7 @@
     <declare-styleable name="EditableKey">
         <attr name="functionKey" />
         <attr name="holdText" />
+        <attr name="holdFunction" format="string" />
         <attr name="holdAlternates" />
     </declare-styleable>
 </resources>

@@ -27,6 +27,27 @@ import kotlin.math.abs
 import pe.aioo.openmoa.view.keyboardview.NumberPadLayout
 import kotlin.math.roundToInt
 
+internal data class KeyboardSlot(val referenceWidth: Int, val width: Int, val topMargin: Int)
+
+internal fun Context.keyboardSlot(profile: String?, language: String, dock: BoardPosition?,
+                                  available: Int, horizontalPadding: Int, height: Int): KeyboardSlot {
+    val shortDp = resources.configuration.smallestScreenWidthDp
+    val reference = if (shortDp > 0)
+        ((shortDp * resources.displayMetrics.density).roundToInt() - horizontalPadding).coerceIn(0, available)
+    else available
+    val width = if (profile == "wide" && (dock == BoardPosition.FULL || dock == BoardPosition.SPLIT))
+        available else reference
+    var topMargin = 0
+    if (profile == "wide" && dock != null && dock in dockPositions) {
+        val travel = available - boardSpanPx(reference, profile, language, dock, height = height)
+        val buttonSize = moveButtonSize()
+        if (travel in 1 until 2 * buttonSize) topMargin = buttonSize
+    }
+    return KeyboardSlot(reference, width, topMargin)
+}
+
+private fun Context.moveButtonSize() = (48 * resources.displayMetrics.density).roundToInt()
+
 class KeyboardFrameLayout : FrameLayout {
 
     constructor(context: Context) : super(context) {
@@ -61,8 +82,6 @@ class KeyboardFrameLayout : FrameLayout {
     internal lateinit var cursorTools: CursorTools
         private set
     private lateinit var splitHandle: EnglishSplitHandle
-    internal var referenceWidth = 0
-        private set
 
     private var splitOffset = 0f
     private var boardLeft = 0f
@@ -88,7 +107,7 @@ class KeyboardFrameLayout : FrameLayout {
     }
 
     private fun moveButton(step: Int): ImageButton {
-        val size = (48 * resources.displayMetrics.density).roundToInt()
+        val size = context.moveButtonSize()
         return ImageButton(context).apply {
             setImageResource(R.drawable.ic_back)
             rotation = if (step > 0) 180f else 0f
@@ -208,6 +227,10 @@ class KeyboardFrameLayout : FrameLayout {
         splitHandle.clearBoard()
         splitOffset = 0f
         keyPreview.dismiss()
+        if (view.parent === slot) {
+            view.requestLayout()
+            return
+        }
         keys = view.findViewById<View>(R.id.constraintLayout) as? KeyLayout
         numberPad = view as? NumberPadLayout
         view.parent?.let {
@@ -234,27 +257,21 @@ class KeyboardFrameLayout : FrameLayout {
         if (shortDp > 0 && MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) {
             val outer = parent as? View
             val sidePadding = paddingLeft + paddingRight
-            val reference = (shortDp * resources.displayMetrics.density).roundToInt() -
-                sidePadding - (outer?.paddingLeft ?: 0) - (outer?.paddingRight ?: 0)
-            val available = MeasureSpec.getSize(widthMeasureSpec) - sidePadding
-            referenceWidth = minOf(reference, available).coerceAtLeast(0)
             val dock = position
-            params.width = if (profile == "wide" && (dock == BoardPosition.FULL || dock == BoardPosition.SPLIT))
-                available else referenceWidth
-            if (profile == "wide" && dock != null && dock in dockPositions) {
-                val height = MeasureSpec.getSize(heightMeasureSpec) - paddingTop - paddingBottom
-                val span = context.boardSpanPx(referenceWidth, "wide", language, dock, height = height)
-                val travel = available - span
-                val buttonSize = leftButton.layoutParams.width
-                // Custom widths can leave too little space beside a centered board.
-                if (travel in 1 until 2 * buttonSize) params.topMargin = buttonSize
-            }
+            val size = context.keyboardSlot(profile, language, dock,
+                (MeasureSpec.getSize(widthMeasureSpec) - sidePadding).coerceAtLeast(0),
+                sidePadding + (outer?.paddingLeft ?: 0) + (outer?.paddingRight ?: 0),
+                MeasureSpec.getSize(heightMeasureSpec) - paddingTop - paddingBottom)
+            keys?.referenceWidth = size.referenceWidth
+            params.width = size.width
+            params.topMargin = size.topMargin
             params.gravity = when (dock) {
                 BoardPosition.LEFT -> Gravity.LEFT
                 BoardPosition.RIGHT -> Gravity.RIGHT
                 else -> Gravity.CENTER_HORIZONTAL
             }
         } else {
+            keys?.referenceWidth = null
             params.width = LayoutParams.MATCH_PARENT
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)

@@ -13,11 +13,59 @@ import org.junit.Test
 import pe.aioo.openmoa.config.keyboardContext
 import pe.aioo.openmoa.config.keyboardPreferences
 import pe.aioo.openmoa.config.keyboardHeightPx
+import pe.aioo.openmoa.config.calibrationHand
+import pe.aioo.openmoa.view.ContactBoard
+import pe.aioo.openmoa.view.KeyLayout
 import pe.aioo.openmoa.view.KeyboardFrameLayout
 import pe.aioo.openmoa.view.keyboardview.OpenMoaView
 import pe.aioo.openmoa.view.keyboardview.qwerty.QuertyView
 
 class WideKeyboardControlsTest {
+    @Test fun calibrationUsesTheLiveKeyboardWidthAndTouchScopeInLandscape() {
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        instrument.runOnMainSync {
+            val target = instrument.targetContext
+            val wide = Configuration(target.resources.configuration).apply {
+                densityDpi = 160
+                smallestScreenWidthDp = 640
+                screenWidthDp = 960
+                screenHeightDp = 640
+                orientation = Configuration.ORIENTATION_LANDSCAPE
+            }
+            val ctx = keyboardContext(target.createConfigurationContext(wide))
+            val prefs = ctx.keyboardPreferences
+            val previous = prefs.all
+            val position = "position.wide.ko"
+            val width = "boardWidth.wide.ko"
+            val legacy = "originalBoardProportions"
+            try {
+                prefs.edit().remove(width).putBoolean(legacy, false).apply()
+                val frame = KeyboardFrameLayout(ctx)
+                val side = ctx.resources.getDimensionPixelSize(R.dimen.keyboard_frame_side)
+                frame.setPadding(side, ctx.resources.getDimensionPixelSize(R.dimen.keyboard_frame_top),
+                    side, ctx.resources.getDimensionPixelSize(R.dimen.keyboard_frame_bottom))
+                for (dock in listOf("RIGHT", "SPLIT", "FULL")) {
+                    prefs.edit().putString(position, dock).apply()
+                    frame.setKeyboardView(OpenMoaView(ctx))
+                    val w = ctx.resources.displayMetrics.widthPixels
+                    val h = ctx.keyboardHeightPx("wide")
+                    frame.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+                    frame.layout(0, 0, w, h)
+                    val live = frame.findViewById<KeyLayout>(R.id.constraintLayout)
+                    val preview = ContactBoard(ctx, "wide", prefs.calibrationHand(), emptyList()).board
+                    assertEquals(dock, live.touchMapScope, preview.touchMapScope)
+                    assertEquals(dock, live.adaptive.boxes, preview.adaptive.boxes)
+                }
+            } finally {
+                val edit = prefs.edit().putString(position, previous[position] as? String)
+                (previous[width] as? Int)?.let { edit.putInt(width, it) } ?: edit.remove(width)
+                (previous[legacy] as? Boolean)?.let { edit.putBoolean(legacy, it) } ?: edit.remove(legacy)
+                edit.apply()
+            }
+        }
+    }
+
     @Test fun centerControlsRespectHandChoiceAndSplitGesturesRoundTrip() {
         val instrument = InstrumentationRegistry.getInstrumentation()
         instrument.runOnMainSync {

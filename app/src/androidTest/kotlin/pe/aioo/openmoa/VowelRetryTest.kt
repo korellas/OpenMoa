@@ -8,6 +8,21 @@ import pe.aioo.openmoa.stats.InputStatistics
 import pe.aioo.openmoa.stats.KeyStroke
 
 class VowelRetryTest {
+    @Test fun correctionLookupFindsStoredCountsOnBothScreens() {
+        val prefs = InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences("test_correction", Context.MODE_PRIVATE)
+        val stats = InputStatistics(prefs)
+        stats.clear()
+        for (profile in listOf("compact", "wide")) {
+            val first = KeyStroke("ㄷ", profile, "오른쪽", null, emptyList(), false, 0, 0, 80, 80, 100)
+            stats.stroke(first)
+            stats.backspace(200, "ㄷ")
+            stats.stroke(first.copy(key = "ㄱ", x = 80, time = 300))
+            val pair = stats.totals().single { it.key.startsWith(InputStatistics.correctionPrefix(profile)) }
+            assertEquals("ㄷ 오른쪽 → ㄱ", pair.key.removePrefix(InputStatistics.correctionPrefix(profile)))
+        }
+    }
+
     @Test fun countsScopedDeleteRetypesAndKeepsTheOriginalFinalLeg() {
         val prefs = InstrumentationRegistry.getInstrumentation().targetContext
             .getSharedPreferences("test_vowel_retry", Context.MODE_PRIVATE)
