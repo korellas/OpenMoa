@@ -61,7 +61,7 @@ class WideKeyboardControlsTest {
                 val edit = prefs.edit().putString(position, previous[position] as? String)
                 (previous[width] as? Int)?.let { edit.putInt(width, it) } ?: edit.remove(width)
                 (previous[legacy] as? Boolean)?.let { edit.putBoolean(legacy, it) } ?: edit.remove(legacy)
-                edit.apply()
+                assertTrue(edit.commit())
             }
         }
     }
@@ -174,7 +174,7 @@ class WideKeyboardControlsTest {
                 assertEquals(48, handle.width)
                 assertTrue(handle.right <= frame.findViewById<View>(R.id.splitSpaceKey).left)
             } finally {
-                prefs.edit().apply {
+                val restore = prefs.edit().apply {
                     for (key in listOf(ko, en, hand, "boardWidth.wide.en", "boardWidth.wide.en.full",
                         "heightDp.wide", "originalBoardProportions", "splitGap.wide.en")) when (val value = saved[key]) {
                         is String -> putString(key, value)
@@ -182,7 +182,8 @@ class WideKeyboardControlsTest {
                         is Int -> putInt(key, value)
                         else -> remove(key)
                     }
-                }.apply()
+                }
+                assertTrue(restore.commit())
             }
         }
     }

@@ -10,6 +10,7 @@ import android.widget.ImageButton
 import com.google.android.material.color.MaterialColors
 import android.util.AttributeSet
 import android.view.Gravity
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -17,15 +18,26 @@ import androidx.core.view.ancestors
 import pe.aioo.openmoa.view.message.BaseKeyMessage
 import pe.aioo.openmoa.R
 import pe.aioo.openmoa.databinding.KeyboardFrameLayoutBinding
+import pe.aioo.openmoa.databinding.OpenMoaImeBinding
 import pe.aioo.openmoa.config.BoardPosition
 import pe.aioo.openmoa.config.boardPosition
 import pe.aioo.openmoa.config.keyboardPreferences
 import pe.aioo.openmoa.config.boardMarginPx
 import pe.aioo.openmoa.config.boardSpanPx
 import pe.aioo.openmoa.config.dockPositions
+import pe.aioo.openmoa.config.originalBoardProportions
 import kotlin.math.abs
 import pe.aioo.openmoa.view.keyboardview.NumberPadLayout
 import kotlin.math.roundToInt
+
+internal fun Context.inflateKeyboard() = OpenMoaImeBinding.inflate(LayoutInflater.from(this)).apply {
+    if (!originalBoardProportions) {
+        root.setPadding(0, 0, 0, 0)
+        val side = resources.getDimensionPixelSize(R.dimen.keyboard_frame_side)
+        keyboardFrameLayout.setPadding(side, resources.getDimensionPixelSize(R.dimen.keyboard_frame_top),
+            side, resources.getDimensionPixelSize(R.dimen.keyboard_frame_bottom))
+    }
+}
 
 internal data class KeyboardSlot(val referenceWidth: Int, val width: Int, val topMargin: Int)
 
@@ -65,6 +77,7 @@ class KeyboardFrameLayout : FrameLayout {
     }
 
     var onKeyMessage: ((BaseKeyMessage) -> Unit)? = null
+    internal var showControls = true
     internal val keyPreview = KeyPreview()
 
     private lateinit var binding: KeyboardFrameLayoutBinding
@@ -279,6 +292,7 @@ class KeyboardFrameLayout : FrameLayout {
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         super.onLayout(changed, l, t, r, b)
+        if (!showControls) return
         val dock = position
         val english = keys?.takeIf { it.tag == "en" && profile == "wide" }
         if (english != null && dock != null) {

@@ -322,12 +322,16 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
         val reference = if (profile == "wide" && position == BoardPosition.SPLIT)
             minOf(width, referenceWidth ?: width) else width
         val baseSpan = if (reference == width) span else context.boardSpanPx(reference, profile, language, position, height = height)
-        val baseGap = baseSpan * prefs.splitGap(profile, language) / 100
+        val baseGap = baseSpan * prefs.splitGap(profile, language, position) / 100
         val wideSplit = profile == "wide" && position == BoardPosition.SPLIT
         val splitKorean = wideSplit && language == "ko"
         val gap = if (wideSplit) {
-            val maxKeysWidth = (height * (if (splitKorean) 1.62f else 2.25f)).roundToInt()
-            maxOf(span - baseSpan + baseGap, span - maxKeysWidth, minOf(span / 3, (48 * density).roundToInt()))
+            // Reserve the English split handle on the short side so rotation keeps key widths stable.
+            val gapReference = if (splitKorean) span else baseSpan
+            val minGap = minOf(gapReference / 3, (48 * density).roundToInt())
+            val maxKeysWidth = if (splitKorean) (height * 1.62f).roundToInt()
+                else (height * 2.25f * prefs.splitEnglishWidth / 100).roundToInt()
+            span - minOf(baseSpan - baseGap, maxKeysWidth, gapReference - minGap)
         } else span - baseSpan + baseGap
         val half = (span - gap) / 2
         val extraSpace = findViewById<EditableKey>(R.id.splitSpaceKey)

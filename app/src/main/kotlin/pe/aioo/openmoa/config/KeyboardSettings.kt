@@ -118,7 +118,7 @@ fun Context.boardWidth(profile: String, language: String, position: BoardPositio
                        boardHeight: Int = keyboardHeightPx(profile)): Int {
     val aligned = position in dockPositions
     val initial = when {
-        profile == "wide" && language == "en" && position == BoardPosition.CENTER -> 100 - keyboardPreferences.splitGap(profile, language)
+        profile == "wide" && language == "en" && position == BoardPosition.CENTER -> 100 - keyboardPreferences.splitGap(profile, language, position)
         profile == "wide" && aligned -> {
             // The cover keyboard is about 1.62 times as wide as it is tall.
             val width = referenceWidth.coerceAtLeast(1)
@@ -147,8 +147,19 @@ internal fun SharedPreferences.boardMarginPx(width: Int, span: Int, profile: Str
     return if (width - span < 2 * margin) 0 else margin
 }
 
-fun SharedPreferences.splitGap(profile: String, language: String) =
-    getInt("splitGap.$profile.$language", if (profile == "wide") 27 else 14).coerceIn(4, 42)
+fun SharedPreferences.splitGap(profile: String, language: String, position: BoardPosition = BoardPosition.SPLIT): Int {
+    val initial = when {
+        profile != "wide" -> 14
+        language == "en" && position == BoardPosition.SPLIT -> 5
+        else -> 27
+    }
+    return getInt("splitGap.$profile.$language", initial).coerceIn(4, 42)
+}
+
+internal const val SPLIT_ENGLISH_WIDTH = "wide.en.splitWidth"
+internal val splitEnglishWidthRange = 70..160
+internal val SharedPreferences.splitEnglishWidth: Int
+    get() = getInt(SPLIT_ENGLISH_WIDTH, 130).coerceIn(splitEnglishWidthRange)
 
 enum class KeyDimension(val label: String, val min: Int, val max: Int, val initial: Int, val unit: String) {
     WIDTH("너비", 45, 160, 100, "%"),

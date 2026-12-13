@@ -37,10 +37,11 @@ fun contrastProblem(colors: Map<KeyboardColor, Int>): String? {
     return null
 }
 
-// Material uses an isolated ResourcesLoader so XML-inflated keys and popups resolve the same colors.
 @SuppressLint("RestrictedApi")
 fun customKeyboardContext(context: Context, colors: Map<KeyboardColor, Int>): Context {
     val base = ContextThemeWrapper(context, R.style.Theme_OpenMoa_Custom)
-    return requireNotNull(ColorResourcesOverride.getInstance()).wrapContextIfPossible(
-        base, colors.mapKeys { it.key.resource })
+    // Isolate the color loader while retaining the editor's display size and density.
+    base.applyOverrideConfiguration(context.resources.configuration)
+    requireNotNull(ColorResourcesOverride.getInstance()).applyIfPossible(base, colors.mapKeys { it.key.resource })
+    return base
 }

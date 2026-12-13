@@ -1,5 +1,6 @@
 package pe.aioo.openmoa
 
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -16,18 +17,25 @@ class KeyboardThemeTest {
     @Test fun previewAndInflatedKeysUseTheDraftWithoutChangingOtherContexts() {
         val instrument = InstrumentationRegistry.getInstrumentation()
         instrument.runOnMainSync {
-            val context = instrument.targetContext
+            val target = instrument.targetContext
+            val context = target.createConfigurationContext(Configuration(target.resources.configuration).apply {
+                densityDpi = 160
+                smallestScreenWidthDp = 360
+            })
             val graphite = keyboardContext(context, false)
             val colors = context.savedKeyboardColors().toMutableMap()
             colors[KeyboardColor.TEXT] = Color.YELLOW
             colors[KeyboardColor.ACCENT] = Color.CYAN
             val custom = customKeyboardContext(context, colors)
+            assertEquals(context.keyboardProfile, custom.keyboardProfile)
+            assertEquals(context.resources.displayMetrics.densityDpi, custom.resources.displayMetrics.densityDpi)
             val thumb = KeyboardThumbnail(custom, R.layout.open_moa_view, "compact")
             val board = LayoutInflater.from(custom).inflate(R.layout.querty_view, null)
             assertEquals(Color.YELLOW, thumb.board.findViewById<TextView>(R.id.giyeokKey).currentTextColor)
             assertEquals(Color.CYAN, thumb.board.findViewById<TextView>(R.id.enterKey).currentTextColor)
             assertEquals(Color.CYAN, board.findViewById<TextView>(R.id.enterKey).currentTextColor)
             assertNotEquals(Color.YELLOW, MaterialColors.getColor(graphite, R.attr.keyForeground, 0))
+            assertNotEquals(Color.YELLOW, context.getColor(KeyboardColor.TEXT.resource))
         }
     }
 
