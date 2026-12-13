@@ -175,12 +175,13 @@ class KeyboardLayoutTest {
                     val five = board.findViewById<View>(R.id.fiveKey)
                     val six = board.findViewById<View>(R.id.sixKey)
                     val numberGap = six.left - five.right
+                    val q = board.findViewById<View>(R.id.qKey)
+                    assertEquals(q.height * 1.3f, q.width.toFloat(), 1f)
                     if (ctx.originalBoardProportions) {
                         assertTrue(spaceGap > 0 && numberGap > spaceGap)
                     } else {
                         assertTrue(spaceGap > 0 && numberGap > spaceGap)
                         assertTrue(kotlin.math.abs(five.width - six.width) <= 1)
-                        val q = board.findViewById<View>(R.id.qKey)
                         val a = board.findViewById<View>(R.id.aKey)
                         assertTrue(kotlin.math.abs((a.left-q.left) - q.width/4f) <= 1f)
                     }

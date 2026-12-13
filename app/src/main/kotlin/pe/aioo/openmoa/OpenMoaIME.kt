@@ -3,7 +3,7 @@ package pe.aioo.openmoa
 import androidx.core.view.doOnAttach
 import androidx.core.view.descendants
 import pe.aioo.openmoa.config.keyTypeface
-import pe.aioo.openmoa.config.originalBoardProportions
+import pe.aioo.openmoa.view.inflateKeyboard
 import pe.aioo.openmoa.config.keyboardHeightPx
 import android.annotation.SuppressLint
 import android.content.Context
@@ -16,7 +16,6 @@ import android.text.InputType
 import android.util.Size
 import android.content.SharedPreferences
 import android.view.KeyEvent
-import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
@@ -630,7 +629,6 @@ class OpenMoaIME : InputMethodService() {
     override fun onEvaluateFullscreenMode(): Boolean =
         keyboardProfile != "wide" && super.onEvaluateFullscreenMode()
 
-    @SuppressLint("InflateParams")
     override fun onCreateInputView(): View {
         super.onCreateInputView()
         val ctx = keyboardContext(this).also { themedContext = it }
@@ -699,15 +697,9 @@ class OpenMoaIME : InputMethodService() {
         for (board in listOf(numberView, arrowView, phoneView)) {
             board.descendants.filterIsInstance<android.widget.TextView>().forEach { it.typeface = ctx.keyTypeface }
         }
-        val view = LayoutInflater.from(ctx).inflate(R.layout.open_moa_ime, null)
-        binding = OpenMoaImeBinding.bind(view)
+        binding = ctx.inflateKeyboard()
+        val view = binding.root
         inlineGeneration++
-        if (!originalBoardProportions) {
-            view.setPadding(0, 0, 0, 0)
-            val side = resources.getDimensionPixelSize(R.dimen.keyboard_frame_side)
-            binding.keyboardFrameLayout.setPadding(side, resources.getDimensionPixelSize(R.dimen.keyboard_frame_top),
-                side, resources.getDimensionPixelSize(R.dimen.keyboard_frame_bottom))
-        }
         val bottomPadding = view.paddingBottom
         view.setOnApplyWindowInsetsListener { root, insets ->
             val navigation = insets.getInsets(android.view.WindowInsets.Type.navigationBars())

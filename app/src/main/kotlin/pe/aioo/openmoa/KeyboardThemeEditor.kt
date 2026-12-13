@@ -12,13 +12,14 @@ import pe.aioo.openmoa.view.KeyboardThumbnail
 import kotlin.math.roundToInt
 
 internal class KeyboardThemeEditor(
-    context: Context, state: Bundle?, close: () -> Unit
+    context: Context, state: Bundle?, showEnglish: Boolean, close: () -> Unit
 ) : LinearLayout(context) {
     private val roles = KeyboardColor.values()
     private val colors = context.savedKeyboardColors().mapValues { (role, saved) ->
         state?.getInt(role.name, saved) ?: saved
     }.toMutableMap()
     private var role = roles[state?.getInt("selection") ?: 0]
+    private var english = state?.getBoolean("english", showEnglish) ?: showEnglish
     private val preview = FrameLayout(context)
     private val value = TextView(context)
     private val swatch = View(context)
@@ -30,8 +31,10 @@ internal class KeyboardThemeEditor(
     private val refreshPreview = Runnable {
         previewPending = false
         val ctx = customKeyboardContext(context, colors)
-        val thumb = KeyboardThumbnail(ctx, R.layout.open_moa_view, context.keyboardProfile)
-        if (role == KeyboardColor.PRESSED) thumb.board.findViewById<View>(R.id.giyeokKey).isPressed = true
+        val layout = if (english) R.layout.querty_view else R.layout.open_moa_view
+        val thumb = KeyboardThumbnail(ctx, layout, context.keyboardProfile)
+        if (role == KeyboardColor.PRESSED)
+            thumb.board.findViewById<View>(if (english) R.id.qKey else R.id.giyeokKey).isPressed = true
         preview.removeAllViews()
         preview.addView(thumb, -1, -2)
     }
@@ -46,6 +49,15 @@ internal class KeyboardThemeEditor(
         val content = LinearLayout(context).apply { orientation = VERTICAL }
         scroll.addView(content)
         content.addView(TextView(context).apply { text = "사용자 테마"; textSize = 24f })
+        content.addView(CheckBox(context).apply {
+            text = "영문 자판으로 미리보기"
+            minHeight = dp(48)
+            isChecked = english
+            setOnCheckedChangeListener { _, checked ->
+                english = checked
+                updateControls()
+            }
+        })
         content.addView(preview, -1, -2)
         val picker = Spinner(context).apply {
             minimumHeight = dp(48)
@@ -131,6 +143,7 @@ internal class KeyboardThemeEditor(
     fun draftState() = Bundle().apply {
         for ((role, color) in colors) putInt(role.name, color)
         putInt("selection", role.ordinal)
+        putBoolean("english", english)
     }
 
     override fun onDetachedFromWindow() {

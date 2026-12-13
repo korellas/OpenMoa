@@ -10,11 +10,6 @@ import android.view.MotionEvent
 import android.view.View
 import pe.aioo.openmoa.R
 import pe.aioo.openmoa.config.AnglePreset
-import pe.aioo.openmoa.config.boardPosition
-import pe.aioo.openmoa.config.keyboardPreferences
-import pe.aioo.openmoa.config.keyboardProfile
-import pe.aioo.openmoa.config.originalBoardProportions
-import pe.aioo.openmoa.config.keyboardHeightPx
 import pe.aioo.openmoa.config.keyboardContext
 import pe.aioo.openmoa.stats.InputStatistics
 import pe.aioo.openmoa.stats.TouchDensity
@@ -34,20 +29,6 @@ internal class ContactBoard(context: Context, profile: String, hand: AnglePreset
         measureNaturalBoard()
         contacts = rawContacts.map(board.calibrationLayout::normalize)
         contentDescription = "전체 자판 터치 시작점, 목표 키 밖 ${contacts.count { it.intended != null && it.intended != it.key }}회"
-    }
-
-    override fun measureNaturalBoard() {
-        if (board.profile != context.keyboardProfile) return super.measureNaturalBoard()
-        val legacy = context.originalBoardProportions
-        val side = resources.getDimensionPixelSize(if (legacy) R.dimen.keyboard_legacy_padding else R.dimen.keyboard_frame_side)
-        val vertical = if (legacy) 0 else resources.getDimensionPixelSize(R.dimen.keyboard_frame_top) +
-            resources.getDimensionPixelSize(R.dimen.keyboard_frame_bottom)
-        val height = context.keyboardHeightPx(board.profile) - vertical
-        val slot = context.keyboardSlot(board.profile, board.geometryLanguage,
-            context.keyboardPreferences.boardPosition(board.profile, board.geometryLanguage),
-            (resources.displayMetrics.widthPixels - 2 * side).coerceAtLeast(1), 2 * side, height)
-        board.referenceWidth = slot.referenceWidth
-        measureBoard(slot.width.coerceAtLeast(1), (height - slot.topMargin).coerceAtLeast(1))
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {

@@ -9,6 +9,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import pe.aioo.openmoa.view.KeyboardThumbnail
+import pe.aioo.openmoa.view.inflateKeyboard
 import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
@@ -233,7 +234,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
         rememberScroll()
         scrollViews.clear()
         setupPanel = null
-        val view = KeyboardThemeEditor(this, draft, ::backToParent)
+        val view = KeyboardThemeEditor(this, draft, language == "en", ::backToParent)
         themeEditor = view
         handlePageBack(true, ::backToParent)
         setContentView(view)
@@ -807,35 +808,32 @@ class SettingsActivity : KeyboardSettingsScreen() {
     private fun themeSettings() {
         val theme = themeName()
         text(page, "누르면 바로 바뀌어요. 설정 화면은 기기의 밝기 설정을 따라요.", 14, R.color.settings_secondary)
+        val layout = if (language == "en") R.layout.querty_view else R.layout.open_moa_view
+        toggle(page, "영문 자판으로 미리보기", language == "en") {
+            language = if (it) "en" else "ko"
+            render()
+        }
         val first = row(page)
         val second = row(page)
         for (name in listOf("먹", "한지", "시스템 색상")) {
             val ctx = if (name == "한지") android.view.ContextThemeWrapper(this, R.style.Theme_OpenMoa_Paper)
                 else keyboardContext(this, name == "시스템 색상")
             card(if (name == "시스템 색상") second else first, name,
-                KeyboardThumbnail(ctx, R.layout.open_moa_view, profile), theme == name) {
+                KeyboardThumbnail(ctx, layout, keyboardProfile), theme == name) {
                 prefs.edit().putBoolean("customTheme", false).putBoolean("paperTheme", name == "한지")
                     .putBoolean("systemTheme", name == "시스템 색상").apply()
                 render()
             }
         }
         card(second, "사용자 색상", KeyboardThumbnail(customKeyboardContext(this, savedKeyboardColors()),
-            R.layout.open_moa_view, profile), theme == "사용자 색상") {
+            layout, keyboardProfile), theme == "사용자 색상") {
             prefs.edit().putBoolean("customTheme", true).apply()
             render()
         }
         heading(page, "미리보기 · $theme")
-        val sample = KeyboardThumbnail(keyboardContext(this), R.layout.open_moa_view, keyboardProfile).board
-        val height = keyboardHeightPx(keyboardProfile)
-        val crop = FrameLayout(this).apply {
+        page.addView(KeyboardThumbnail(keyboardContext(this), layout, keyboardProfile).apply {
             contentDescription = "$theme 테마 자판 미리보기"
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-            sample.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            addView(sample, FrameLayout.LayoutParams(-1, height, Gravity.TOP))
-            // This is a visual sample. The editing controls live above it.
-            setOnTouchListener { _, _ -> true }
-        }
-        page.addView(crop, -1, height * 2 / 5)
+        }, -1, -2)
     }
 
     private fun clipboardSettings() {
@@ -1074,27 +1072,46 @@ class SettingsActivity : KeyboardSettingsScreen() {
                 progress = initial
                 contentDescription = title
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    private var tracking = false
                     override fun onProgressChanged(bar: SeekBar, n: Int, user: Boolean) {
                         if (!user) return
+                        if (!tracking) rememberBoardSetting(key)
                         prefs.edit().putInt(key, n).apply()
                         label.text = "$title   ${n}%"
                         preview.requestLayout()
                     }
-                    override fun onStartTrackingTouch(bar: SeekBar) { rememberBoardSetting(key) }
-                    override fun onStopTrackingTouch(bar: SeekBar) {}
+                    override fun onStartTrackingTouch(bar: SeekBar) {
+                        tracking = true
+                        rememberBoardSetting(key)
+                    }
+                    override fun onStopTrackingTouch(bar: SeekBar) { tracking = false }
                 })
             })
+        }
+        val ctx = keyboardContext(this)
+        val keyboard = ctx.inflateKeyboard()
+        val frame = keyboard.keyboardFrameLayout
+        frame.showControls = false
+        frame.layoutParams.height = keyboardHeightPx(profile)
+        preview = LayoutInflater.from(ctx).inflate(if (language == "ko") R.layout.open_moa_view else R.layout.querty_view, frame, false) as KeyLayout
+        preview.profile = profile
+        frame.setKeyboardView(preview)
+        shell.addView(keyboard.root, -1, -2)
+
+        if (profile == "wide" && language == "en" && position == BoardPosition.SPLIT) {
+            boardSlider("분할 키 너비", SPLIT_ENGLISH_WIDTH, prefs.splitEnglishWidth, splitEnglishWidthRange)
+            val size = text(boardControls, "", 14, R.color.settings_secondary)
+            preview.findViewById<View>(R.id.qKey).addOnLayoutChangeListener { key, _, _, _, _, _, _, _, _ ->
+                val density = resources.displayMetrics.density
+                size.text = "Q 키 ${(key.width / density).roundToInt()} × ${(key.height / density).roundToInt()}dp · " +
+                    "높이가 기준이에요. 자판 너비와 분할 간격에 맞춰 최대 폭이 제한돼요."
+            }
         }
         boardSlider("자판 전체 너비", boardWidthKey(profile, language, position), boardWidth(profile, language, position), 30..100)
         if (position == BoardPosition.RIGHT || position == BoardPosition.LEFT)
             boardSlider("가장자리 여백", "boardMargin.$profile.$language", prefs.boardMargin(profile, language), 0..25)
         if (position == BoardPosition.SPLIT)
             boardSlider("분할 간격", "splitGap.$profile.$language", prefs.splitGap(profile, language), 4..42)
-        val ctx = keyboardContext(this)
-        preview = LayoutInflater.from(ctx).inflate(if (language == "ko") R.layout.open_moa_view else R.layout.querty_view, shell, false) as KeyLayout
-        preview.profile = profile
-        preview.setBackgroundColor(com.google.android.material.color.MaterialColors.getColor(ctx, R.attr.keyboardBackground, 0))
-        shell.addView(preview, -1, keyboardHeightPx(profile))
         boardOptions = boardControls
         controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         page.addView(controls)

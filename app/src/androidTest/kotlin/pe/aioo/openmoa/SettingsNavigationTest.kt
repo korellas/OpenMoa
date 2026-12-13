@@ -1,7 +1,10 @@
 package pe.aioo.openmoa
 
 import android.content.Intent
+import android.os.Bundle
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.EditText
 import androidx.core.view.descendants
@@ -16,10 +19,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import org.junit.Test
 import pe.aioo.openmoa.config.KeyDimension
+import pe.aioo.openmoa.config.SPLIT_ENGLISH_WIDTH
 import pe.aioo.openmoa.config.calibrationHand
 import pe.aioo.openmoa.config.keyboardProfile
 import pe.aioo.openmoa.config.keyDistancePx
 import pe.aioo.openmoa.config.keyboardPreferences
+import pe.aioo.openmoa.config.splitEnglishWidth
 import pe.aioo.openmoa.view.ContactBoard
 import pe.aioo.openmoa.stats.KeyContact
 import pe.aioo.openmoa.stats.DensityMap
@@ -195,6 +200,40 @@ class SettingsNavigationTest {
                 val map = ContactBoard(activity, home.board.profile, home.board.inputHand, misses + hit, groupByTarget = false)
                 assertEquals(mapOf("ㄷ" to 4L, "ㅈ" to 1L), map.touchCounts())
             }
+        }
+    }
+
+    @Test fun splitEnglishWidthSurvivesRecreationAndUndoRestoresTheDefault() {
+        val prefs = InstrumentationRegistry.getInstrumentation().targetContext.keyboardPreferences
+        val position = "position.wide.en"
+        val oldPosition = prefs.getString(position, null)
+        val oldWidth = prefs.all[SPLIT_ENGLISH_WIDTH] as? Int
+        try {
+            prefs.edit().putString(position, "SPLIT").remove(SPLIT_ENGLISH_WIDTH).apply()
+            ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+                fun slider(activity: SettingsActivity) = activity.findViewById<android.view.ViewGroup>(android.R.id.content)
+                    .descendants.filterIsInstance<SeekBar>().single { it.contentDescription == "분할 키 너비" }
+                scenario.onActivity { activity ->
+                    activity.choose("키 편집")
+                    if (activity.keyboardProfile != "wide") activity.choose("펼친 화면")
+                    activity.choose("영문 자판")
+                    val args = Bundle().apply { putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 100f) }
+                    assertTrue(slider(activity).performAccessibilityAction(
+                        AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, args))
+                    assertEquals(100, prefs.splitEnglishWidth)
+                }
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    assertEquals(100, slider(activity).progress)
+                    activity.choose("마지막 변경 되돌리기")
+                    assertFalse(prefs.contains(SPLIT_ENGLISH_WIDTH))
+                    assertEquals(prefs.splitEnglishWidth, slider(activity).progress)
+                }
+            }
+        } finally {
+            val edit = prefs.edit().putString(position, oldPosition)
+            if (oldWidth != null) edit.putInt(SPLIT_ENGLISH_WIDTH, oldWidth) else edit.remove(SPLIT_ENGLISH_WIDTH)
+            assertTrue(edit.commit())
         }
     }
 

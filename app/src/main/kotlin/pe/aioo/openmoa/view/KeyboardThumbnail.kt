@@ -1,5 +1,9 @@
 package pe.aioo.openmoa.view
 
+import pe.aioo.openmoa.config.boardPosition
+import pe.aioo.openmoa.config.keyboardPreferences
+import pe.aioo.openmoa.config.keyboardProfile
+import pe.aioo.openmoa.config.originalBoardProportions
 import pe.aioo.openmoa.config.keyboardHeightPx
 import android.content.Context
 import android.graphics.Canvas
@@ -19,20 +23,29 @@ open class KeyboardThumbnail(ctx: Context, layout: Int, profile: String) : View(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        val ratio = context.keyboardHeightPx(board.profile) / (resources.displayMetrics.density * if (board.profile == "wide") 760f else 360f)
+        if (board.width == 0 || board.isLayoutRequested) measureNaturalBoard()
+        val ratio = board.height.toFloat() / board.width
         setMeasuredDimension(w, resolveSize(minOf(w * ratio, 132 * resources.displayMetrics.density).roundToInt(), heightMeasureSpec))
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        measureNaturalBoard()
+    protected fun measureNaturalBoard() {
+        if (board.profile != context.keyboardProfile) {
+            val width = ((if (board.profile == "wide") 760 else 360) * resources.displayMetrics.density).roundToInt()
+            return measureBoard(width, context.keyboardHeightPx(board.profile))
+        }
+        val legacy = context.originalBoardProportions
+        val side = resources.getDimensionPixelSize(if (legacy) R.dimen.keyboard_legacy_padding else R.dimen.keyboard_frame_side)
+        val vertical = if (legacy) 0 else resources.getDimensionPixelSize(R.dimen.keyboard_frame_top) +
+            resources.getDimensionPixelSize(R.dimen.keyboard_frame_bottom)
+        val height = context.keyboardHeightPx(board.profile) - vertical
+        val slot = context.keyboardSlot(board.profile, board.geometryLanguage,
+            context.keyboardPreferences.boardPosition(board.profile, board.geometryLanguage),
+            (resources.displayMetrics.widthPixels - 2 * side).coerceAtLeast(1), 2 * side, height)
+        board.referenceWidth = slot.referenceWidth
+        measureBoard(slot.width.coerceAtLeast(1), (height - slot.topMargin).coerceAtLeast(1))
     }
 
-    protected open fun measureNaturalBoard() {
-        val width = ((if (board.profile == "wide") 760 else 360) * resources.displayMetrics.density).roundToInt()
-        measureBoard(width, context.keyboardHeightPx(board.profile))
-    }
-
-    internal fun measureBoard(naturalWidth: Int, naturalHeight: Int) {
+    private fun measureBoard(naturalWidth: Int, naturalHeight: Int) {
         board.measure(MeasureSpec.makeMeasureSpec(naturalWidth, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(naturalHeight, MeasureSpec.EXACTLY))
         board.layout(0, 0, naturalWidth, naturalHeight)
