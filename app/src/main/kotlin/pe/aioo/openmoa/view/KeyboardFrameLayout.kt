@@ -80,11 +80,20 @@ class KeyboardFrameLayout : FrameLayout {
     internal var showControls = true
     internal val keyPreview = KeyPreview()
     internal var rhythmBar: RhythmBar? = null
+        set(value) {
+            field?.dismiss()
+            field = value
+        }
 
     private lateinit var binding: KeyboardFrameLayoutBinding
 
     private val slot get() = binding.keyboardLayout
     private var keys: KeyLayout? = null
+    internal val firstRowCenter: Int
+        get() {
+            val key = keys?.keys?.filter { it.visibility == VISIBLE && it.height > 0 }?.minByOrNull { it.top }
+            return paddingTop + slot.top + (key?.let { it.top + it.height / 2 } ?: 0)
+        }
     private var numberPad: NumberPadLayout? = null
     private val profile get() = numberPad?.profile ?: keys?.profile
     private val language get() = keys?.geometryLanguage ?: "ko"
@@ -322,7 +331,7 @@ class KeyboardFrameLayout : FrameLayout {
         splitHandle.clearBoard()
         splitOffset = 0f
         keyPreview.dismiss()
-        rhythmBar?.dismiss()
+        rhythmBar = null
         super.onDetachedFromWindow()
     }
 }

@@ -46,7 +46,10 @@ import pe.aioo.openmoa.databinding.OpenMoaImeBinding
 import pe.aioo.openmoa.hangul.HangulAssembler
 import pe.aioo.openmoa.view.keyboardview.*
 import pe.aioo.openmoa.view.keyboardview.qwerty.QuertyView
+import pe.aioo.openmoa.config.RHYTHM_FIXED
+import pe.aioo.openmoa.config.RHYTHM_POSITION
 import pe.aioo.openmoa.config.RHYTHM_SCORE
+import pe.aioo.openmoa.config.RHYTHM_TRANSPARENCY
 import pe.aioo.openmoa.view.RhythmBar
 import pe.aioo.openmoa.view.KeyLayout
 import pe.aioo.openmoa.view.message.BaseKeyMessage
@@ -274,6 +277,8 @@ class OpenMoaIME : InputMethodService() {
             key == null || key == "customTheme" || key == "paperTheme" || key == "systemTheme" ||
                 key == "originalBoardProportions" || key.startsWith("theme.color.") -> themeChanged = true
             key == RHYTHM_SCORE -> if (isInputViewShown) updateRhythmBar(currentInputEditorInfo)
+            key == RHYTHM_FIXED || key == RHYTHM_POSITION || key == RHYTHM_TRANSPARENCY ->
+                if (isInputViewShown) binding.keyboardFrameLayout.rhythmBar?.hidePopup()
             key == "imgbbHidden" || key.startsWith("layout135Restored.") -> Unit
             else -> preferencesChanged = true
         }
@@ -558,6 +563,7 @@ class OpenMoaIME : InputMethodService() {
                 if (key == " ") binding.keyboardFrameLayout.rhythmBar?.onSeparator()
                 val letter = key.singleOrNull()
                 if (letter != null && (letter in 'A'..'Z' || letter in 'a'..'z')) {
+                    binding.keyboardFrameLayout.rhythmBar?.score?.endHangulRun()
                     // Process for Alphabet key
                     statistics.finishCoda(null)
                     composingText += key
@@ -572,6 +578,7 @@ class OpenMoaIME : InputMethodService() {
                     val tapBase = before.takeIf { collecting && stroke?.plainTap == true && hangulAssembler.acceptsSimpleCoda }
                     val resolved = hangulAssembler.appendJamo(key, message.codaCandidate)
                     val after = hangulAssembler.getUnresolved()
+                    binding.keyboardFrameLayout.rhythmBar?.onHangul(before, resolved, after)
                     if (collecting) statistics.codaInput(resolved, tapBase, after, stroke?.distributionScope, stroke, message.codaCandidate ?: key)
                     resolved?.let { composingText += it }
                     after?.let {
@@ -737,7 +744,6 @@ class OpenMoaIME : InputMethodService() {
             (trial || (info.packageName != packageName && !info.isPrivateInput() &&
                 info.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT))
         if (enabled == (frame.rhythmBar != null)) return
-        frame.rhythmBar?.dismiss()
         frame.rhythmBar = if (enabled) RhythmBar(frame) else null
     }
 
