@@ -4,6 +4,7 @@ import android.content.Context
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import pe.aioo.openmoa.hangul.SwipeDirection
+import pe.aioo.openmoa.view.RhythmScore
 import kotlin.math.abs
 
 internal fun EditorInfo.isPrivateInput(): Boolean {
@@ -211,7 +212,39 @@ class InputStatistics internal constructor(private val counts: android.content.S
         if (key.startsWith("touch.")) value as Long else 0L
     }
 
-    fun totals() = counts.all.entries.filterNot { it.key.startsWith("coda.") || it.key.startsWith("vowelRetry.") || it.key.startsWith("gestureDist.") || it.key.startsWith("edge.") || it.key.startsWith("angleShadow.") || it.key.startsWith("touch.") }.sortedByDescending { it.value as Long }
+    internal val rhythmBest get() = counts.getLong("rhythm.best", 0)
+    internal val rhythmMax get() = counts.getLong("rhythm.max", 0)
+    internal val rhythmPoints get() = counts.getLong("rhythm.points", 0)
+    internal val rhythmStrokes get() = counts.getLong("rhythm.strokes", 0)
+    internal val rhythmMs get() = counts.getLong("rhythm.ms", 0)
+    internal fun recent(grade: RhythmScore.Grade) = counts.getLong("rhythm.last.${grade.name}", 0)
+    internal fun lifetime(grade: RhythmScore.Grade) = counts.getLong("rhythm.all.${grade.name}", 0)
+
+    internal fun observeRhythm(refresh: () -> Unit): () -> Unit {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key?.startsWith("rhythm.all.") == true) refresh()
+        }
+        counts.registerOnSharedPreferenceChangeListener(listener)
+        return { counts.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    internal fun recordRhythm(score: RhythmScore) {
+        if (RhythmScore.Grade.entries.none { score.count(it) > 0 }) return
+        val edit = counts.edit()
+            .putLong("rhythm.best", maxOf(rhythmBest, score.maxCombo.toLong()))
+            .putLong("rhythm.max", score.maxCombo.toLong())
+            .putLong("rhythm.points", score.total)
+            .putLong("rhythm.strokes", score.strokes)
+            .putLong("rhythm.ms", score.typingMs)
+        for (grade in RhythmScore.Grade.entries) {
+            val n = score.count(grade).toLong()
+            edit.putLong("rhythm.last.${grade.name}", n)
+            edit.putLong("rhythm.all.${grade.name}", lifetime(grade) + n)
+        }
+        edit.apply()
+    }
+
+    fun totals() = counts.all.entries.filterNot { it.key.startsWith("rhythm.") || it.key.startsWith("coda.") || it.key.startsWith("vowelRetry.") || it.key.startsWith("gestureDist.") || it.key.startsWith("edge.") || it.key.startsWith("angleShadow.") || it.key.startsWith("touch.") }.sortedByDescending { it.value as Long }
     fun clear() { counts.edit().clear().apply(); resetSession() }
 
     companion object {

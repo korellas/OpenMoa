@@ -16,9 +16,11 @@ import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
+import androidx.core.view.doOnDetach
 import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.color.MaterialColors
 import pe.aioo.openmoa.view.KeyPreview
+import pe.aioo.openmoa.view.RhythmBar
 import pe.aioo.openmoa.view.RhythmScore
 import pe.aioo.openmoa.view.keyPressFeedback
 import pe.aioo.openmoa.config.*
@@ -500,7 +502,8 @@ class SettingsActivity : KeyboardSettingsScreen() {
                         if (currentReview().applied) "보정 적용 중" else "기본값"
                     Section.INPUT -> "키 효과 · 햅틱 · 길게 누르기"
                     Section.KEYS -> "한글 · 영문"
-                    Section.STATS -> if (prefs.getBoolean("statistics", false)) "기록 중" else "기록 안 함"
+                    Section.STATS -> if (prefs.getBoolean(RHYTHM_SCORE, false)) "리듬 기록 · 타점 통계"
+                        else if (prefs.getBoolean("statistics", false)) "기록 중" else "기록 안 함"
                     Section.BOARD -> "${profileName(keyboardProfile)} · ${(keyboardHeightPx(keyboardProfile) / resources.displayMetrics.density).roundToInt()}dp"
                     Section.THEME -> themeName()
                     Section.CLIPS -> if (clips.enabled) "${clips.list().size}개 저장됨" else "기록 안 함"
@@ -628,7 +631,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
         return title
     }
 
-    private fun effectPicker(parent: LinearLayout) {
+    private fun effectPicker(parent: LinearLayout): EditText {
         val theme = keyboardContext(this)
         fun color(attr: Int) = MaterialColors.getColor(theme, attr, getColor(R.color.settings_surface))
         val preview = LayoutInflater.from(theme).inflate(R.layout.keyboard_frame_layout, parent, false) as FrameLayout
@@ -714,6 +717,76 @@ class SettingsActivity : KeyboardSettingsScreen() {
             prefs.keyEffect = KeyEffect.entries[group.indexOfChild(group.findViewById(id))]
             samples.getChildAt(samples.childCount / 2).keyPressFeedback(null, preview)
         }
+        return input
+    }
+
+    private fun rhythmControls(parent: LinearLayout, trial: EditText) {
+        val panel = LinearLayout(keyboardContext(this)).apply { orientation = LinearLayout.VERTICAL }
+        var sample: RhythmBar? = null
+        fun showSample() {
+            val bar = sample ?: RhythmBar(panel).also { sample = it }
+            bar.preview()
+        }
+        trial.doAfterTextChanged { sample?.hidePopup() }
+        fun slider(title: String, key: String, initial: Int, label: TextView): SeekBar {
+            return SeekBar(this).apply {
+                max = 100
+                progress = prefs.getInt(key, initial)
+                contentDescription = title
+                fun refresh() {
+                    label.text = if (isEnabled) "$title   $progress%" else "위치   키보드 첫 줄"
+                    stateDescription = "$progress%"
+                }
+                refresh()
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar, n: Int, user: Boolean) {
+                        refresh()
+                        if (user) {
+                            prefs.edit().putInt(key, n).apply()
+                            showSample()
+                        }
+                    }
+                    override fun onStartTrackingTouch(bar: SeekBar) = showSample()
+                    override fun onStopTrackingTouch(bar: SeekBar) = showSample()
+                })
+                panel.addView(this, -1, dp(48))
+            }
+        }
+        val enabled = toggle(parent, "리듬 점수판", prefs.getBoolean(RHYTHM_SCORE, false)) {
+            prefs.edit().putBoolean(RHYTHM_SCORE, it).apply()
+            panel.visibility = if (it) View.VISIBLE else View.GONE
+            if (!it) sample?.dismiss()
+        }
+        parent.addView(panel, -1, -2)
+        panel.visibility = if (enabled.isChecked) View.VISIBLE else View.GONE
+        text(panel, "한글·영문 키를 ${RhythmScore.COMBO_MS / 1000.0}초 안에 GOOD 이상으로 이어 치세요. 지우면 콤보가 끊기고, 공백과 엔터는 시간을 연장해요.", 14,
+            R.color.settings_secondary).setPadding(dp(16), 0, dp(16), dp(8))
+        fun label() = text(panel, "", 15).apply { setPadding(dp(16), 0, dp(16), 0) }
+        lateinit var position: SeekBar
+        lateinit var positionLabel: TextView
+        fun setFixed(fixed: Boolean) {
+            position.isEnabled = fixed
+            positionLabel.text = if (fixed) "화면 위에서   ${position.progress}%" else "위치   키보드 첫 줄"
+        }
+        val fixed = toggle(panel, "화면에 위치 고정", prefs.getBoolean(RHYTHM_FIXED, false)) {
+            prefs.edit().putBoolean(RHYTHM_FIXED, it).apply()
+            setFixed(it)
+            showSample()
+        }
+        positionLabel = label()
+        position = slider("화면 위에서", RHYTHM_POSITION, DEFAULT_RHYTHM_POSITION, positionLabel)
+        setFixed(fixed.isChecked)
+        val transparency = slider("투명도", RHYTHM_TRANSPARENCY, DEFAULT_RHYTHM_TRANSPARENCY, label())
+        val actions = row(panel).apply { gravity = Gravity.END }
+        button(actions, "기본값 복원") {
+            prefs.edit().remove(RHYTHM_POSITION).remove(RHYTHM_TRANSPARENCY).apply()
+            fixed.isChecked = false
+            position.progress = DEFAULT_RHYTHM_POSITION
+            transparency.progress = DEFAULT_RHYTHM_TRANSPARENCY
+            showSample()
+        }
+        button(actions, "미리보기") { showSample() }.setTextColor(accent)
+        panel.doOnDetach { sample?.dismiss() }
     }
 
     private fun inputOptions() {
@@ -724,17 +797,17 @@ class SettingsActivity : KeyboardSettingsScreen() {
         }
         label("키 효과")
         val effects = settingGroup(page)
-        effectPicker(column().apply {
+        val trial = effectPicker(column().apply {
             setPadding(dp(12), dp(12), dp(12), 0)
             effects.addView(this, -1, -2)
         })
-        toggle(effects, "리듬 점수판", prefs.getBoolean(RHYTHM_SCORE, false)) {
-            prefs.edit().putBoolean(RHYTHM_SCORE, it).apply()
-        }
-        text(effects, "한글·영문 키를 ${RhythmScore.COMBO_MS / 1000.0}초 안에 GOOD 이상으로 이어 치세요. 지우면 콤보가 끊기고, 공백과 엔터는 시간을 연장해요.", 14,
-            R.color.settings_secondary).setPadding(dp(16), 0, dp(16), dp(8))
+        rhythmControls(effects, trial)
         toggle(effects, "키를 누를 때 글자 팝업", prefs.getBoolean("gesturePreview", true)) {
             prefs.edit().putBoolean("gesturePreview", it).apply()
+        }
+        settingRow(effects, "리듬 기록", "한글 평균 타수 · 최고 콤보 · 판정별 횟수") {
+            section = Section.STATS
+            render()
         }
         label("햅틱")
         val haptics = settingGroup(page)
@@ -952,11 +1025,73 @@ class SettingsActivity : KeyboardSettingsScreen() {
     }
 
     private fun statisticsSettings() {
+        val stats = InputStatistics(this)
+        heading(page, "리듬 기록")
+        val card = settingGroup(page).apply { setPadding(dp(16), dp(16), dp(16), dp(16)) }
+        val refresh = Runnable { showRhythm(card, stats) }
+        val stop = stats.observeRhythm {
+            card.removeCallbacks(refresh)
+            card.post(refresh)
+        }
+        card.doOnDetach {
+            stop()
+            card.removeCallbacks(refresh)
+        }
+        showRhythm(card, stats)
+        heading(page, "타점 통계")
         toggle(page, "평소 입력 기록하기", prefs.getBoolean("statistics", false)) {
             prefs.edit().putBoolean("statistics", it).apply()
         }
         text(page, "누른 위치와 긋기, 홑받침 음절과 고쳐 쓴 음절 쌍의 횟수를 이 기기에 기록해요. 켜 두면 자주 고쳐 쓴 이웃 키를 보정 문장에 우선 넣어요.", 14, R.color.settings_secondary)
-        settingRow(settingGroup(page), "기록 보기", "저장된 타점 ${InputStatistics(this).recordedTouches()}회 · 모든 화면") { showStatistics() }
+        settingRow(settingGroup(page), "기록 보기", "저장된 타점 ${stats.recordedTouches()}회 · 모든 화면") { showStatistics() }
+    }
+
+    private fun showRhythm(card: LinearLayout, stats: InputStatistics) {
+        card.removeAllViews()
+        val grades = RhythmScore.Grade.entries
+        val hits = grades.sumOf(stats::recent)
+        if (hits == 0L) {
+            text(card, "입력 및 제스처에서 리듬 점수판을 켜고 글자를 입력해 보세요. 키보드를 닫으면 결과가 여기에 표시돼요.", 15)
+        } else {
+            val top = row(card)
+            fun metric(title: String, value: String) {
+                val col = column()
+                top.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+                text(col, title, 13, R.color.settings_secondary)
+                text(col, value, 23).typeface = android.graphics.Typeface.DEFAULT_BOLD
+            }
+            val speed = RhythmScore.average(stats.rhythmStrokes, stats.rhythmMs)
+            metric("한글 평균 타/분", speed.takeIf { it > 0 }?.toString() ?: "–")
+            metric("최근 최대 콤보", stats.rhythmMax.toString())
+            metric("역대 최고 콤보", stats.rhythmBest.toString())
+            val timing = if (stats.rhythmStrokes == 0L) "" else
+                "  ·  %,d타 / %.3f초".format(stats.rhythmStrokes, stats.rhythmMs / 1000.0)
+            text(card, "최근 점수  %,d점".format(stats.rhythmPoints) + timing, 15, R.color.settings_accent)
+                .setPadding(0, dp(6), 0, dp(12))
+            fun line(name: String, last: String, all: String, color: Int) {
+                val line = row(card).apply { setPadding(0, dp(5), 0, dp(5)) }
+                for ((i, value) in listOf(name, last, all).withIndex()) {
+                    text(line, value, 15, color).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                        if (i > 0) gravity = Gravity.END
+                        else typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    }
+                }
+            }
+            line("판정", "최근", "누적", R.color.settings_secondary)
+            for (grade in grades) {
+                val n = stats.recent(grade)
+                line(grade.name, "%,d".format(n), "%,d".format(stats.lifetime(grade)), R.color.settings_ink)
+                ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                    max = hits.toInt()
+                    progress = n.toInt()
+                    progressTintList = ColorStateList.valueOf(grade.color)
+                    card.addView(this, -1, dp(5))
+                }
+            }
+        }
+        text(card, "‘한’과 ‘과’는 각각 3타예요. 공백과 영문은 세지 않고 ${RhythmScore.PAUSE_MS / 1000}초 이상 쉰 시간은 빼요. 점수판을 켜면 입력 내용 없이 숫자만 기기에 저장해요.", 13, R.color.settings_secondary)
+            .setPadding(0, dp(12), 0, 0)
     }
 
     private fun fitSettings() {
@@ -1264,7 +1399,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
             text = if (totals.isEmpty()) "저장된 타점 ${stats.recordedTouches()}회 · 추가 집계 없음" else totals.joinToString("\n") { "${it.key}   ${it.value}회" }
         })
         button(panel, "통계 지우기") {
-            AlertDialog.Builder(this).setMessage("이 기기에 저장한 입력 통계를 지울까요?")
+            AlertDialog.Builder(this).setMessage("이 기기에 저장한 리듬 기록과 입력 통계를 지울까요?")
                 .setNegativeButton("취소", null).setPositiveButton("지우기") { _, _ ->
                     stats.clear()
                     dialog.dismiss()

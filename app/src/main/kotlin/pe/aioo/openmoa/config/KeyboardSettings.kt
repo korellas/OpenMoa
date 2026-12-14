@@ -30,6 +30,11 @@ internal var SharedPreferences.keyboardHaptics: Boolean
     set(value) { edit().putBoolean("keyboardHaptics", value).apply() }
 
 internal const val RHYTHM_SCORE = "rhythmScore"
+internal const val RHYTHM_FIXED = "rhythmFixed"
+internal const val RHYTHM_POSITION = "rhythmPosition"
+internal const val RHYTHM_TRANSPARENCY = "rhythmTransparency"
+internal const val DEFAULT_RHYTHM_POSITION = 15
+internal const val DEFAULT_RHYTHM_TRANSPARENCY = 24
 
 internal enum class KeyEffect(val label: String) {
     NONE("없음"), RIPPLE("오로라"), CONFETTI("별가루"), WAVE("번짐"), TINT("컬러키")

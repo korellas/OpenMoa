@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.BlendMode
 import android.graphics.BlendModeColorFilter
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.Paint
@@ -139,6 +140,7 @@ private class KeyBurst(context: Context, private val effect: KeyEffect) : View(c
     private val density = resources.displayMetrics.density
     private val pen = Paint(Paint.ANTI_ALIAS_FLAG)
     private var progress = 0f
+    private val palette = IntArray(3)
 
     fun show(host: ViewGroup, x: Int, y: Int) {
         val radius = ((if (effect == KeyEffect.WAVE) 210 else 76) * density).roundToInt()
@@ -149,7 +151,22 @@ private class KeyBurst(context: Context, private val effect: KeyEffect) : View(c
             val colors = IntArray(4) { spectrum[(start + it) % spectrum.lastIndex] }
             colors[3] = ColorUtils.setAlphaComponent(colors[3], 0)
             pen.shader = RadialGradient(0f, 0f, 1f, colors, null, Shader.TileMode.CLAMP)
-        } else if (effect == KeyEffect.RIPPLE) pen.shader = SweepGradient(0f, 0f, spectrum, null)
+        } else {
+            val n = spectrum.lastIndex
+            val start = (lastColor + (1 until n).random()) % n
+            lastColor = start
+            val main = spectrum[start]
+            val next = spectrum[(start + 1) % n]
+            val highlight = ColorUtils.blendARGB(main, Color.WHITE, .65f)
+            if (effect == KeyEffect.RIPPLE) {
+                pen.shader = SweepGradient(0f, 0f, intArrayOf(main, highlight, next,
+                    spectrum[(start + 2) % n], main), null)
+            } else {
+                palette[0] = main
+                palette[1] = highlight
+                palette[2] = next
+            }
+        }
         ValueAnimator.ofFloat(0f, 1f).apply {
             duration = when (effect) {
                 KeyEffect.WAVE -> 680
@@ -194,7 +211,7 @@ private class KeyBurst(context: Context, private val effect: KeyEffect) : View(c
                 canvas.translate(0f, -14f - (28 + i % 3 * 8) * spread)
                 canvas.rotate(125f * progress)
                 canvas.scale(fade, fade)
-                pen.color = spectrum[i % (spectrum.size - 1)]
+                pen.color = palette[i % palette.size]
                 pen.alpha = (255 * (1 - progress * progress)).roundToInt()
                 when (i % 3) {
                     0 -> canvas.drawPath(star, pen)
@@ -207,6 +224,7 @@ private class KeyBurst(context: Context, private val effect: KeyEffect) : View(c
     }
 
     companion object {
+        private var lastColor = 0
         private val star = Path().apply {
             moveTo(0f, -8f)
             quadTo(1f, -1f, 7f, 0f)
