@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.VibrationEffect.Composition.PRIMITIVE_CLICK
+import android.os.VibrationEffect.Composition.PRIMITIVE_THUD
 import android.os.VibratorManager
 import android.view.Gravity
 import android.view.View
@@ -41,6 +42,7 @@ import pe.aioo.openmoa.stats.InputStatistics
 import pe.aioo.openmoa.view.RhythmScore.Grade
 import pe.aioo.openmoa.view.RhythmStyle.Phase
 import pe.aioo.openmoa.view.RhythmStyle.Tier
+import pe.aioo.openmoa.view.SentenceTally.Rank
 import pe.aioo.openmoa.view.RhythmStyle as Style
 import java.text.NumberFormat
 import java.util.Locale
@@ -57,6 +59,7 @@ internal class RhythmBar(private val anchor: View) : View(anchor.context) {
         animationStyle = 0
     }
     private lateinit var ink: RhythmInk
+    private lateinit var stampInk: RhythmStampInk
     private var opacity = 1f
     private val prefs = context.keyboardPreferences
     val fighter = if (prefs.getBoolean(FIGHT_OVERLAY, false)) prefs.fighter else null
@@ -76,6 +79,15 @@ internal class RhythmBar(private val anchor: View) : View(anchor.context) {
     private var mainValue = ""
     private var unit = ""
     private var details = ""
+    private var sentence = SentenceTally()
+    private var stamp: RhythmStamp? = null
+    private var stampAt = 0L
+    private val fadeStamp = Runnable { invalidate() }
+    private val endStamp = Runnable {
+        stamp = null
+        phase = Phase.CLOSED
+        popup.dismiss()
+    }
     private val bounce = OvershootInterpolator(Style.OVERSHOOT_TENSION)
     private val scale = FloatValueHolder(1f)
     private val punch = SpringAnimation(scale).apply {
@@ -88,7 +100,10 @@ internal class RhythmBar(private val anchor: View) : View(anchor.context) {
     }
 
     init {
-        if (fight == null) ink = RhythmInk(anchor)
+        if (fight == null) {
+            ink = RhythmInk(anchor)
+            stampInk = RhythmStampInk(anchor)
+        }
         else if (anchor is KeyboardFrameLayout) {
             anchor.doOnPreDraw {
                 if (anchor.rhythmBar === this) positionPopup()
@@ -99,13 +114,19 @@ internal class RhythmBar(private val anchor: View) : View(anchor.context) {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (fight == null) ink = RhythmInk(anchor)
+        if (fight == null) {
+            ink = RhythmInk(anchor)
+            stampInk = RhythmStampInk(anchor)
+        }
         invalidate()
     }
 
-    fun hit(x: Float, y: Float, time: Long, pointer: Int) {
-        if (fight == null) showHit(score.hit(x, y, time))
-        else fight.press(RhythmScore.gradeAt(x, y), pointer)?.let(::play)
+    /** Judges the touch and returns its grade, so the key beam can share the color. */
+    fun hit(x: Float, y: Float, time: Long, pointer: Int): Grade {
+        if (fight == null) return score.hit(x, y, time).also(::showHit)
+        val grade = RhythmScore.gradeAt(x, y)
+        fight.press(grade, pointer)?.let(::play)
+        return grade
     }
 
     fun onTyped(before: String, after: String, swipe: SwipeDirection?) {
@@ -132,6 +153,45 @@ internal class RhythmBar(private val anchor: View) : View(anchor.context) {
         fight?.clearStep()
         val now = SystemClock.uptimeMillis()
         if (fight == null && score.separator(now)) schedule(now)
+    }
+
+    /** Enter: stamps the sentence's rank when it had enough judgments, else acts as a separator. */
+    fun onSentenceEnd() {
+        val tally = sentence
+        sentence = SentenceTally()
+        if (fight != null || !tally.isStampable) {
+            onSeparator()
+            return
+        }
+        if (!popup.isShowing) positionPopup()
+        val speed = score.hangulSpeed
+        val meta = (if (speed > 0) "$speed 타/분  ·  " else "") + "MAX ${score.maxCombo}"
+        stamp = RhythmStamp(tally, meta)
+        stampAt = SystemClock.uptimeMillis()
+        punch.cancel()
+        clock.removeCallbacks(advance)
+        clearStampTimers()
+        clock.postAtTime(fadeStamp, stampAt + StampStyle.HOLD_MS)
+        clock.postAtTime(endStamp, stampAt + StampStyle.HOLD_MS + Style.FADE_MS)
+        stampHaptic(tally.rank)
+        invalidate()
+    }
+
+    private fun clearStampTimers() {
+        clock.removeCallbacks(fadeStamp)
+        clock.removeCallbacks(endStamp)
+    }
+
+    private fun stampHaptic(rank: Rank) {
+        if (!context.keyboardPreferences.keyboardHaptics) return
+        val vibrator = context.getSystemService(VibratorManager::class.java)?.defaultVibrator ?: return
+        val thud = if (vibrator.areAllPrimitivesSupported(PRIMITIVE_THUD)) PRIMITIVE_THUD else PRIMITIVE_CLICK
+        if (!vibrator.areAllPrimitivesSupported(thud)) return
+        val effect = VibrationEffect.startComposition().addPrimitive(thud, StampStyle.HAPTIC_THUD_SCALE)
+        if (rank <= Rank.A && vibrator.areAllPrimitivesSupported(PRIMITIVE_CLICK)) {
+            effect.addPrimitive(PRIMITIVE_CLICK, StampStyle.HAPTIC_CLICK_SCALE, StampStyle.HAPTIC_CLICK_DELAY_MS)
+        }
+        vibrator.vibrate(effect.compose(), VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH))
     }
 
     private fun positionPopup() {
@@ -196,6 +256,9 @@ internal class RhythmBar(private val anchor: View) : View(anchor.context) {
     }
 
     private fun showHit(result: Grade) {
+        stamp = null
+        clearStampTimers()
+        sentence = sentence.add(result)
         if (!popup.isShowing) positionPopup()
         lastHit = SystemClock.uptimeMillis()
         val wasActive = grade != Grade.BAD && grade != Grade.POOR && lastHit - lastInput < RhythmScore.COMBO_MS
@@ -251,7 +314,10 @@ internal class RhythmBar(private val anchor: View) : View(anchor.context) {
             unit = if (speed > 0) "타/분" else "점"
             details = (if (speed > 0) "${total}점  ·  " else "") + "MAX ${score.maxCombo}"
         }
-        if (next >= Phase.DETAIL && phase < Phase.DETAIL) score.pause()
+        if (next >= Phase.DETAIL && phase < Phase.DETAIL) {
+            score.pause()
+            sentence = SentenceTally()
+        }
         phase = next
         invalidate()
         clock.postAtTime(advance, lastInput + next.untilMs)
@@ -289,6 +355,10 @@ internal class RhythmBar(private val anchor: View) : View(anchor.context) {
             }
             return
         }
+        stamp?.let {
+            drawStamp(canvas, it, now - stampAt)
+            return
+        }
         val idle = now - lastInput
         val fading = phase == Phase.FADE || phase == Phase.CLOSING
         val fade = if (fading) progress(idle - (phase.untilMs - Style.FADE_MS), Style.FADE_MS) else 0f
@@ -316,6 +386,16 @@ internal class RhythmBar(private val anchor: View) : View(anchor.context) {
                         ink.combo(this, "10", Tier.GOLD, Style.SHINE_MS)
                     }
                 }
+            }
+        }
+    }
+
+    private fun drawStamp(canvas: Canvas, current: RhythmStamp, elapsed: Long) {
+        val fade = if (elapsed > StampStyle.HOLD_MS) progress(elapsed - StampStyle.HOLD_MS, Style.FADE_MS) else 0f
+        canvas.withSave {
+            translate(width / 2f, 0f)
+            layer(opacity * (1f - fade) * (1f - fade)) {
+                if (stampInk.draw(this, current, elapsed, ValueAnimator.areAnimatorsEnabled())) postInvalidateOnAnimation()
             }
         }
     }
@@ -375,6 +455,9 @@ internal class RhythmBar(private val anchor: View) : View(anchor.context) {
         if (fight == null && anchor is KeyboardFrameLayout) InputStatistics(context).recordRhythm(score)
         clock.removeCallbacks(endPreview)
         clock.removeCallbacks(advance)
+        clearStampTimers()
+        stamp = null
+        sentence = SentenceTally()
         punch.cancel()
         phase = Phase.CLOSED
         popup.dismiss()

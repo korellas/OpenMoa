@@ -88,7 +88,8 @@ internal fun View.keyPressFeedback(event: MotionEvent?, preview: ViewGroup? = nu
     val screenY = event?.rawY ?: (origin[1] + height / 2f)
     val board = parent as? KeyLayout
     var face: View = this
-    if (board != null && (bar != null || effect == KeyEffect.TINT)) {
+    var grade: RhythmScore.Grade? = null
+    if (board != null && (bar != null || effect == KeyEffect.TINT || effect == KeyEffect.BEAM)) {
         board.getLocationOnScreen(origin)
         val px = screenX - origin[0]
         val py = screenY - origin[1]
@@ -98,13 +99,17 @@ internal fun View.keyPressFeedback(event: MotionEvent?, preview: ViewGroup? = nu
             face = hit
             if (bar != null && event?.actionMasked == MotionEvent.ACTION_DOWN &&
                 (board.tag == "ko" || board.tag == "en") && hit.defaultLabel.singleOrNull()?.isLetter() == true) {
-                bar.hit((px - hit.left) / hit.width, (py - hit.top) / hit.height, event.eventTime, event.getPointerId(0))
+                grade = bar.hit((px - hit.left) / hit.width, (py - hit.top) / hit.height, event.eventTime, event.getPointerId(0))
             }
         }
     }
     if (!animate) return
     if (effect == KeyEffect.TINT) {
         face.tintKey()
+        return
+    }
+    if (effect == KeyEffect.BEAM) {
+        face.showBeam(host, grade, rhythm = bar != null)
         return
     }
     val layer = if (effect == KeyEffect.WAVE) host.findViewById<ViewGroup>(R.id.keyEffectBackground) else host
@@ -114,6 +119,24 @@ internal fun View.keyPressFeedback(event: MotionEvent?, preview: ViewGroup? = nu
 
 private val spectrum = intArrayOf(0xffff527e.toInt(), 0xffffae35.toInt(), 0xff37dab4.toInt(),
     0xff42baff.toInt(), 0xff9665ff.toInt(), 0xffff527e.toInt())
+
+private var beamColor = 0
+
+/** Grade color when rhythm judged this key, a quiet neutral for other keys, the effect palette without rhythm. */
+private fun View.showBeam(host: ViewGroup, grade: RhythmScore.Grade?, rhythm: Boolean) {
+    val night = KeyBeam.isNight(host)
+    val spec = grade?.let(KeyBeamStyle::of) ?: if (rhythm) KeyBeamStyle.NEUTRAL else KeyBeamStyle.EFFECT
+    val color = when {
+        grade != null -> Oklab.toArgb(KeyBeamStyle.color(grade, night))
+        rhythm -> Oklab.toArgb(if (night) KeyBeamStyle.NEUTRAL_DARK else KeyBeamStyle.NEUTRAL_LIGHT)
+        else -> {
+            val n = spectrum.lastIndex
+            beamColor = (beamColor + (1 until n).random()) % n
+            spectrum[beamColor]
+        }
+    }
+    KeyBeam(context, spec, color, night).show(host, this)
+}
 
 private fun View.tintKey() {
     val face = background?.mutate() ?: return

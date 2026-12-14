@@ -447,7 +447,7 @@ class OpenMoaIME : InputMethodService() {
                         }
                     }
                     SpecialKey.ENTER -> {
-                        binding.keyboardFrameLayout.rhythmBar?.onSeparator()
+                        binding.keyboardFrameLayout.rhythmBar?.onSentenceEnd()
                         finishComposing()
                         val action = currentInputEditorInfo.imeOptions and (
                             EditorInfo.IME_MASK_ACTION or
