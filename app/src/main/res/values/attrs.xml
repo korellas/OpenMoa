@@ -22,4 +22,5 @@
         <attr name="holdFunction" format="string" />
         <attr name="holdAlternates" />
     </declare-styleable>
+    <item type="id" name="keyColorAnimator" />
 </resources>

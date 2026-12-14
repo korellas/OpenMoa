@@ -12,7 +12,7 @@ open class BaseKeyTouchListener(context: Context) : OnTouchListener {
     override fun onTouch(view: View, motionEvent: MotionEvent): Boolean {
         when (motionEvent.action) {
             MotionEvent.ACTION_DOWN -> {
-                if (!view.isPressed) view.keyPressFeedback()
+                if (!view.isPressed) view.keyPressFeedback(motionEvent)
                 view.isPressed = true
             }
             MotionEvent.ACTION_CANCEL -> {

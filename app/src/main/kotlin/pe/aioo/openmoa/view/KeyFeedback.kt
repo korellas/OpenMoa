@@ -2,10 +2,13 @@ package pe.aioo.openmoa.view
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.BlendMode
+import android.graphics.BlendModeColorFilter
 import android.graphics.Canvas
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Rect
 import android.graphics.SweepGradient
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -14,6 +17,8 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.animation.LinearInterpolator
 import androidx.core.animation.doOnEnd
+import androidx.core.graphics.ColorUtils
+import pe.aioo.openmoa.R
 import pe.aioo.openmoa.config.KeyEffect
 import pe.aioo.openmoa.config.holdDelayMs
 import pe.aioo.openmoa.config.keyEffect
@@ -45,7 +50,7 @@ internal fun View.onKeyClickAndHold(click: () -> Unit, hold: () -> Unit) {
             MotionEvent.ACTION_DOWN -> {
                 removeCallbacks(longClick)
                 isPressed = true
-                keyPressFeedback()
+                keyPressFeedback(event)
                 postDelayed(longClick, context.keyboardPreferences.holdDelayMs())
             }
             MotionEvent.ACTION_MOVE -> if (event.x < -slop || event.x >= width + slop ||
@@ -64,19 +69,71 @@ internal fun View.onKeyClickAndHold(click: () -> Unit, hold: () -> Unit) {
     }
 }
 
-internal fun View.keyPressFeedback(preview: ViewGroup? = null) {
+internal fun View.keyPressFeedback(event: MotionEvent?, preview: ViewGroup? = null) {
     val prefs = context.keyboardPreferences
     if (prefs.keyboardHaptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_PRESS)
+    if (!isAttachedToWindow) return
+    val frame = if (preview == null) keyboardFrame else null
+    val host = preview ?: frame ?: return
     val effect = prefs.keyEffect
-    if (effect == KeyEffect.NONE || !isAttachedToWindow || !ValueAnimator.areAnimatorsEnabled()) return
-    val host = preview ?: keyboardFrame ?: return
-    val bounds = Rect(0, 0, width, height)
-    host.offsetDescendantRectToMyCoords(this, bounds)
-    KeyBurst(context, effect).show(host, bounds.centerX(), bounds.centerY())
+    val bar = frame?.rhythmBar
+    val animate = effect != KeyEffect.NONE && ValueAnimator.areAnimatorsEnabled()
+    if (!animate && bar == null) return
+
+    // The calibrated recipient can be a different key. Keep the pointer in screen coordinates.
+    val origin = IntArray(2)
+    if (event == null) getLocationOnScreen(origin)
+    val screenX = event?.rawX ?: (origin[0] + width / 2f)
+    val screenY = event?.rawY ?: (origin[1] + height / 2f)
+    val board = parent as? KeyLayout
+    var face: View = this
+    if (board != null && (bar != null || effect == KeyEffect.TINT)) {
+        board.getLocationOnScreen(origin)
+        val px = screenX - origin[0]
+        val py = screenY - origin[1]
+        val hit = board.keys.firstOrNull { it.visibility == View.VISIBLE &&
+            px >= it.left && px < it.right && py >= it.top && py < it.bottom }
+        if (hit != null) {
+            face = hit
+            if (bar != null && event?.actionMasked == MotionEvent.ACTION_DOWN &&
+                (board.tag == "ko" || board.tag == "en") && hit.defaultLabel.singleOrNull()?.isLetter() == true) {
+                bar.hit((px - hit.left) / hit.width, (py - hit.top) / hit.height, event.eventTime)
+            }
+        }
+    }
+    if (!animate) return
+    if (effect == KeyEffect.TINT) {
+        face.tintKey()
+        return
+    }
+    val layer = if (effect == KeyEffect.WAVE) host.findViewById<ViewGroup>(R.id.keyEffectBackground) else host
+    layer.getLocationOnScreen(origin)
+    KeyBurst(context, effect).show(layer, (screenX - origin[0]).roundToInt(), (screenY - origin[1]).roundToInt())
 }
 
 private val spectrum = intArrayOf(0xffff527e.toInt(), 0xffffae35.toInt(), 0xff37dab4.toInt(),
     0xff42baff.toInt(), 0xff9665ff.toInt(), 0xffff527e.toInt())
+
+private fun View.tintKey() {
+    val face = background?.mutate() ?: return
+    (getTag(R.id.keyColorAnimator) as? ValueAnimator)?.cancel()
+    val original = face.colorFilter
+    val color = spectrum[(0 until spectrum.lastIndex).random()]
+    val animation = ValueAnimator.ofInt(150, 0).apply {
+        duration = 480
+        interpolator = LinearInterpolator()
+        addUpdateListener {
+            face.colorFilter = BlendModeColorFilter(
+                ColorUtils.setAlphaComponent(color, it.animatedValue as Int), BlendMode.SRC_ATOP)
+        }
+        doOnEnd {
+            face.colorFilter = original
+            setTag(R.id.keyColorAnimator, null)
+        }
+    }
+    setTag(R.id.keyColorAnimator, animation)
+    animation.start()
+}
 
 private class KeyBurst(context: Context, private val effect: KeyEffect) : View(context) {
     private val density = resources.displayMetrics.density
@@ -84,12 +141,21 @@ private class KeyBurst(context: Context, private val effect: KeyEffect) : View(c
     private var progress = 0f
 
     fun show(host: ViewGroup, x: Int, y: Int) {
-        val radius = (76 * density).roundToInt()
+        val radius = ((if (effect == KeyEffect.WAVE) 210 else 76) * density).roundToInt()
         layout(x - radius, y - radius, x + radius, y + radius)
         host.overlay.add(this)
-        if (effect == KeyEffect.RIPPLE) pen.shader = SweepGradient(0f, 0f, spectrum, null)
+        if (effect == KeyEffect.WAVE) {
+            val start = (0 until spectrum.lastIndex).random()
+            val colors = IntArray(4) { spectrum[(start + it) % spectrum.lastIndex] }
+            colors[3] = ColorUtils.setAlphaComponent(colors[3], 0)
+            pen.shader = RadialGradient(0f, 0f, 1f, colors, null, Shader.TileMode.CLAMP)
+        } else if (effect == KeyEffect.RIPPLE) pen.shader = SweepGradient(0f, 0f, spectrum, null)
         ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = if (effect == KeyEffect.RIPPLE) 350 else 460
+            duration = when (effect) {
+                KeyEffect.WAVE -> 680
+                KeyEffect.RIPPLE -> 350
+                else -> 460
+            }
             interpolator = LinearInterpolator()
             addUpdateListener {
                 progress = it.animatedFraction
@@ -105,7 +171,12 @@ private class KeyBurst(context: Context, private val effect: KeyEffect) : View(c
         canvas.scale(density, density)
         val fade = 1f - progress
         val spread = 1f - fade * fade
-        if (effect == KeyEffect.RIPPLE) {
+        if (effect == KeyEffect.WAVE) {
+            val radius = 25f + 185f * spread
+            canvas.scale(radius, radius)
+            pen.alpha = (220 * (1f - progress * progress)).roundToInt()
+            canvas.drawCircle(0f, 0f, 1f, pen)
+        } else if (effect == KeyEffect.RIPPLE) {
             canvas.rotate(110f * progress)
             pen.style = Paint.Style.STROKE
             val radius = 12f + 52f * spread

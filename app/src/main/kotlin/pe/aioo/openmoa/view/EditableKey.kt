@@ -329,7 +329,7 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
                 dragSlop = minOf(ViewConfiguration.get(context).scaledTouchSlop.toFloat(), distance)
                 down = MotionEvent.obtain(event)
                 isPressed = true
-                keyPressFeedback()
+                keyPressFeedback(event)
                 if (holdLabel != null || punctuationPalette) postDelayed(longPress, prefs.holdDelayMs())
             }
             MotionEvent.ACTION_MOVE -> {

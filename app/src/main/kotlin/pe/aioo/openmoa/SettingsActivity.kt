@@ -18,6 +18,8 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.color.MaterialColors
+import pe.aioo.openmoa.view.KeyPreview
+import pe.aioo.openmoa.view.RhythmScore
 import pe.aioo.openmoa.view.keyPressFeedback
 import pe.aioo.openmoa.config.*
 import pe.aioo.openmoa.stats.SentenceMeasurements
@@ -401,11 +403,6 @@ class SettingsActivity : KeyboardSettingsScreen() {
         panel.removeAllViews()
         val input = sampleField().apply {
             hint = "여기서 바로 시험 입력"
-            imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-            getInputExtras(true).apply {
-                putString(TRIAL_PROFILE, keyboardProfile)
-                putString(TRIAL_LANGUAGE, "ko")
-            }
         }
         if (step == 4) {
             panel.addView(input, -1, -2)
@@ -634,10 +631,13 @@ class SettingsActivity : KeyboardSettingsScreen() {
     private fun effectPicker(parent: LinearLayout) {
         val theme = keyboardContext(this)
         fun color(attr: Int) = MaterialColors.getColor(theme, attr, getColor(R.color.settings_surface))
-        val preview = row(parent).apply {
-            setPadding(dp(10), dp(24), dp(10), dp(24))
-            background = surface(color(R.attr.keyboardBackground))
-        }
+        val preview = LayoutInflater.from(theme).inflate(R.layout.keyboard_frame_layout, parent, false) as FrameLayout
+        preview.background = surface(color(R.attr.keyboardBackground))
+        preview.clipToOutline = true
+        parent.addView(preview, -1, -2)
+        val samples = LinearLayout(theme).apply { setPadding(dp(10), dp(24), dp(10), dp(24)) }
+        preview.findViewById<FrameLayout>(R.id.keyboardLayout).addView(samples, -1, -2)
+        val popup = KeyPreview()
         for (letter in "한획키보드") {
             val sample = Button(theme, null, android.R.attr.borderlessButtonStyle).apply {
                 text = letter.toString()
@@ -648,15 +648,43 @@ class SettingsActivity : KeyboardSettingsScreen() {
                 background = android.graphics.drawable.RippleDrawable(
                     ColorStateList.valueOf(color(R.attr.keyBackgroundPressed)),
                     surface(color(R.attr.keyBackground)).apply { cornerRadius = dp(8).toFloat() }, null)
-                setOnClickListener { it.keyPressFeedback(preview) }
+                setOnTouchListener { key, event ->
+                    if (event.actionMasked == MotionEvent.ACTION_DOWN) key.keyPressFeedback(event, preview)
+                    false
+                }
+                setOnClickListener {
+                    popup.show(it, text)
+                    popup.release(it)
+                }
             }
-            preview.addView(sample, LinearLayout.LayoutParams(0, dp(54), 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
+            samples.addView(sample, LinearLayout.LayoutParams(0, dp(54), 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
         }
-        text(parent, "키를 눌러 효과와 진동을 확인하세요", 14, R.color.settings_secondary).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, dp(12))
-            layoutParams = LinearLayout.LayoutParams(-1, -2)
+        val trial = row(parent).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, dp(10))
         }
+        val input = sampleField().apply {
+            hint = "여기를 눌러 직접 입력해 보세요"
+            textSize = 16f
+            setSingleLine()
+            if (!selectedIme()) {
+                showSoftInputOnFocus = false
+                setOnClickListener {
+                    withKeyboard {
+                        showSoftInputOnFocus = true
+                        manager.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+                    }
+                }
+            }
+        }
+        trial.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
+        trial.addView(ImageButton(this).apply {
+            contentDescription = "시험 입력 지우기"
+            setImageResource(R.drawable.ic_erase)
+            imageTintList = ColorStateList.valueOf(getColor(R.color.settings_secondary))
+            setBackgroundResource(android.R.drawable.list_selector_background)
+            setOnClickListener { input.text.clear() }
+        }, dp(48), dp(48))
         val selector = RadioGroup(this).apply {
             orientation = RadioGroup.HORIZONTAL
             background = surface(getColor(R.color.settings_chip))
@@ -684,7 +712,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
         }
         selector.setOnCheckedChangeListener { group, id ->
             prefs.keyEffect = KeyEffect.entries[group.indexOfChild(group.findViewById(id))]
-            preview.getChildAt(preview.childCount / 2).keyPressFeedback(preview)
+            samples.getChildAt(samples.childCount / 2).keyPressFeedback(null, preview)
         }
     }
 
@@ -695,7 +723,19 @@ class SettingsActivity : KeyboardSettingsScreen() {
             setPadding(dp(6), dp(8), 0, dp(8))
         }
         label("키 효과")
-        effectPicker(settingGroup(page).apply { setPadding(dp(12), dp(12), dp(12), dp(12)) })
+        val effects = settingGroup(page)
+        effectPicker(column().apply {
+            setPadding(dp(12), dp(12), dp(12), 0)
+            effects.addView(this, -1, -2)
+        })
+        toggle(effects, "리듬 점수판", prefs.getBoolean(RHYTHM_SCORE, false)) {
+            prefs.edit().putBoolean(RHYTHM_SCORE, it).apply()
+        }
+        text(effects, "한글·영문 키를 ${RhythmScore.COMBO_MS / 1000.0}초 안에 GOOD 이상으로 이어 치세요. 지우면 콤보가 끊기고, 공백과 엔터는 시간을 연장해요.", 14,
+            R.color.settings_secondary).setPadding(dp(16), 0, dp(16), dp(8))
+        toggle(effects, "키를 누를 때 글자 팝업", prefs.getBoolean("gesturePreview", true)) {
+            prefs.edit().putBoolean("gesturePreview", it).apply()
+        }
         label("햅틱")
         val haptics = settingGroup(page)
         lateinit var vowel: Switch
@@ -713,9 +753,6 @@ class SettingsActivity : KeyboardSettingsScreen() {
         label("입력 동작")
         val group = settingGroup(page)
         toggle(group, "영문 자동 대문자", prefs.englishAutoCapitalization) { prefs.englishAutoCapitalization = it }
-        toggle(group, "누를 때 글자 미리보기", prefs.getBoolean("gesturePreview", true)) {
-            prefs.edit().putBoolean("gesturePreview", it).apply()
-        }
         val options = holdDelays.map { if (it == 0) "시스템 (${ViewConfiguration.getLongPressTimeout()}ms)" else "${it}ms" }
         fun index() = holdDelays.indexOf(prefs.getInt("holdDelayMs", 0)).coerceAtLeast(0)
         settingRow(group, "길게 누르는 시간", options[index()], kind = RowKind.CHOOSE) {
@@ -998,23 +1035,22 @@ class SettingsActivity : KeyboardSettingsScreen() {
             .putExtra("reviewHand", handScope.name).putExtra("ordinarySource", dailySource()))
     }
 
-    private fun sampleField() = EditText(this).apply {
+    private fun sampleField(display: String = keyboardProfile, trialLanguage: String = "ko") = EditText(this).apply {
         hint = "키보드 시험 입력"
         minHeight = dp(48)
         maxLines = 3
+        imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        getInputExtras(true).apply {
+            putString(TRIAL_PROFILE, display)
+            putString(TRIAL_LANGUAGE, trialLanguage)
+        }
         setText(sampleText)
         setSelection(length())
         doAfterTextChanged { sampleText = it.toString() }
     }
 
     private fun tryKeyboard() {
-        val input = sampleField().apply {
-            imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-            getInputExtras(true).apply {
-                putString(TRIAL_PROFILE, profile)
-                putString(TRIAL_LANGUAGE, language)
-            }
-        }
+        val input = sampleField(profile, language)
         val dialog = AlertDialog.Builder(this).setView(input)
             .setPositiveButton("편집으로 돌아가기", null).create()
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
