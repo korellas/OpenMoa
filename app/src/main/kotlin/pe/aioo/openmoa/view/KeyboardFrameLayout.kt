@@ -302,6 +302,7 @@ class KeyboardFrameLayout : FrameLayout {
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         super.onLayout(changed, l, t, r, b)
+        rhythmBar?.takeIf { it.fight != null }?.placementChanged()
         if (!showControls) return
         val dock = position
         val english = keys?.takeIf { it.tag == "en" && profile == "wide" }

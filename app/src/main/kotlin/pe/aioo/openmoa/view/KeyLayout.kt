@@ -178,6 +178,9 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
         val i = event.actionIndex
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
+            keyboardFrame?.rhythmBar?.fight?.release(event.getPointerId(i))
+        }
         if (action == MotionEvent.ACTION_DOWN) {
             virtualStream = onSentenceDown != null && (usingDensity || usingDeleteEdge || virtualBoundaries.isNotEmpty())
             owners.clear()

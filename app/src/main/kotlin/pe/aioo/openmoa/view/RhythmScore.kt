@@ -79,15 +79,7 @@ internal class RhythmScore {
     }
 
     fun hit(x: Float, y: Float, time: Long): Grade {
-        // Each axis spans one radius from the visible key center to its edge.
-        val distance = hypot(2 * x - 1, 2 * y - 1)
-        val grade = when {
-            distance <= .25f -> Grade.KOOL
-            distance <= .50f -> Grade.COOL
-            distance <= .75f -> Grade.GOOD
-            distance <= .95f -> Grade.POOR
-            else -> Grade.BAD
-        }
+        val grade = gradeAt(x, y)
         if (time - lastBeat >= PAUSE_MS) pause()
         if (time - lastBeat >= COMBO_MS) combo = 0
         lastBeat = time
@@ -107,6 +99,18 @@ internal class RhythmScore {
     }
 
     companion object {
+        fun gradeAt(x: Float, y: Float): Grade {
+            // Each axis spans one radius from the visible key center to its edge.
+            val distance = hypot(2 * x - 1, 2 * y - 1)
+            return when {
+                distance <= .25f -> Grade.KOOL
+                distance <= .50f -> Grade.COOL
+                distance <= .75f -> Grade.GOOD
+                distance <= .95f -> Grade.POOR
+                else -> Grade.BAD
+            }
+        }
+
         fun average(strokes: Long, typingMs: Long) =
             if (typingMs < 500) 0 else (strokes * 60000.0 / typingMs).roundToInt()
 

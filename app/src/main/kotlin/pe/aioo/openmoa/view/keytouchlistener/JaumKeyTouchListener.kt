@@ -210,7 +210,11 @@ class JaumKeyTouchListener(
                         if (plainTap) editable.tapCell() else null)
                 } else null
                 view.sendKeyMessage(StringKeyMessage(key, stroke, codaCandidate = codaCandidate))
-                vowel?.let { view.sendKeyMessage(StringKeyMessage(it, gestureContinuation = true)) }
+                if (vowel != null) {
+                    val swipe = if (view.keyboardFrame?.rhythmBar?.fight != null)
+                        firstAngle?.let { angles.classify(it).first } else null
+                    view.sendKeyMessage(StringKeyMessage(vowel, gestureContinuation = true, swipe = swipe))
+                }
             }
         }
         return super.onTouch(view, motionEvent)

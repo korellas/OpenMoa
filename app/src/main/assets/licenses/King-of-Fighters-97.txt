@@ -1,0 +1,10 @@
+The King of Fighters '97 sprites
+
+Characters: Kyo Kusanagi and Iori Yagami
+Original game: The King of Fighters '97 (SNK, 1997, Neo Geo)
+
+Sprite rips by kilburto, distributed by The Spriters Resource:
+https://www.spriters-resource.com/neo_geo_ngcd/thekingoffighters97/
+Kyo asset 274010, Iori asset 274005.
+
+Adapted into sprite sheets and portraits for the keyboard fight overlay.
