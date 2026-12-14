@@ -30,8 +30,25 @@ internal var SharedPreferences.keyboardHaptics: Boolean
     set(value) { edit().putBoolean("keyboardHaptics", value).apply() }
 
 internal const val RHYTHM_SCORE = "rhythmScore"
+internal const val FIGHT_OVERLAY = "fightOverlay"
+internal const val FIGHT_CHARACTER = "fightCharacter"
+
+internal enum class Fighter(val label: String, val portrait: Int, val sheet: Int, val accent: Int) {
+    KYO("쿄", R.drawable.avatar_kyo, R.drawable.fight_kyo, 0xffff7124.toInt()),
+    IORI("이오리", R.drawable.avatar_iori, R.drawable.fight_iori, 0xffaa6aff.toInt())
+}
+
+internal var SharedPreferences.fighter: Fighter
+    get() {
+        val saved = getString(FIGHT_CHARACTER, null)
+        return Fighter.entries.find { it.name == saved } ?: Fighter.KYO
+    }
+    set(value) { edit().putString(FIGHT_CHARACTER, value.name).apply() }
+
 internal const val RHYTHM_FIXED = "rhythmFixed"
 internal const val RHYTHM_POSITION = "rhythmPosition"
+internal const val FIGHT_FIXED = "fightFixed"
+internal const val FIGHT_POSITION = "fightPosition"
 internal const val RHYTHM_TRANSPARENCY = "rhythmTransparency"
 internal const val DEFAULT_RHYTHM_POSITION = 15
 internal const val DEFAULT_RHYTHM_TRANSPARENCY = 24

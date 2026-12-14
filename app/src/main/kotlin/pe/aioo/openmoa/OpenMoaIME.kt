@@ -46,6 +46,11 @@ import pe.aioo.openmoa.databinding.OpenMoaImeBinding
 import pe.aioo.openmoa.hangul.HangulAssembler
 import pe.aioo.openmoa.view.keyboardview.*
 import pe.aioo.openmoa.view.keyboardview.qwerty.QuertyView
+import pe.aioo.openmoa.config.FIGHT_OVERLAY
+import pe.aioo.openmoa.config.FIGHT_FIXED
+import pe.aioo.openmoa.config.FIGHT_POSITION
+import pe.aioo.openmoa.config.FIGHT_CHARACTER
+import pe.aioo.openmoa.config.fighter
 import pe.aioo.openmoa.config.RHYTHM_FIXED
 import pe.aioo.openmoa.config.RHYTHM_POSITION
 import pe.aioo.openmoa.config.RHYTHM_SCORE
@@ -297,9 +302,11 @@ class OpenMoaIME : InputMethodService() {
         when {
             key == null || key == "customTheme" || key == "paperTheme" || key == "systemTheme" ||
                 key == "originalBoardProportions" || key.startsWith("theme.color.") -> themeChanged = true
-            key == RHYTHM_SCORE -> if (isInputViewShown) updateRhythmBar(currentInputEditorInfo)
-            key == RHYTHM_FIXED || key == RHYTHM_POSITION || key == RHYTHM_TRANSPARENCY ->
-                if (isInputViewShown) binding.keyboardFrameLayout.rhythmBar?.hidePopup()
+            key == RHYTHM_SCORE || key == FIGHT_OVERLAY || key == FIGHT_CHARACTER ->
+                if (isInputViewShown) updateRhythmBar(currentInputEditorInfo)
+            key == RHYTHM_FIXED || key == RHYTHM_POSITION || key == RHYTHM_TRANSPARENCY ||
+                key == FIGHT_FIXED || key == FIGHT_POSITION ->
+                if (isInputViewShown) binding.keyboardFrameLayout.rhythmBar?.placementChanged()
             key == ScreenshotObserver.ENABLED || key == "imgbbHidden" || key.startsWith("layout135Restored.") -> Unit
             else -> preferencesChanged = true
         }
@@ -615,6 +622,9 @@ class OpenMoaIME : InputMethodService() {
         }
         if (beforeComposingText != composingText) {
             connection.setComposingText(composingText, 1)
+            if (message is StringKeyMessage) {
+                binding.keyboardFrameLayout.rhythmBar?.onTyped(beforeComposingText, composingText, message.swipe)
+            }
         }
         setShiftAutomatically()
     }
@@ -765,7 +775,8 @@ class OpenMoaIME : InputMethodService() {
         val enabled = keyboardPreferences.getBoolean(RHYTHM_SCORE, false) && info != null &&
             (trial || (info.packageName != packageName && !info.isPrivateInput() &&
                 info.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT))
-        if (enabled == (frame.rhythmBar != null)) return
+        val fighter = if (enabled && keyboardPreferences.getBoolean(FIGHT_OVERLAY, false)) keyboardPreferences.fighter else null
+        if (enabled == (frame.rhythmBar != null) && frame.rhythmBar?.fighter == fighter) return
         frame.rhythmBar = if (enabled) RhythmBar(frame) else null
     }
 

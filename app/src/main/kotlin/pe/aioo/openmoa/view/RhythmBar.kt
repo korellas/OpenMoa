@@ -17,12 +17,18 @@ import android.view.WindowManager
 import android.view.animation.OvershootInterpolator
 import android.widget.PopupWindow
 import androidx.core.graphics.withSave
+import androidx.core.view.doOnPreDraw
 import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.FloatValueHolder
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
+import pe.aioo.openmoa.R
 import pe.aioo.openmoa.config.DEFAULT_RHYTHM_POSITION
 import pe.aioo.openmoa.config.DEFAULT_RHYTHM_TRANSPARENCY
+import pe.aioo.openmoa.config.FIGHT_OVERLAY
+import pe.aioo.openmoa.config.FIGHT_FIXED
+import pe.aioo.openmoa.config.FIGHT_POSITION
+import pe.aioo.openmoa.config.fighter
 import pe.aioo.openmoa.config.RHYTHM_FIXED
 import pe.aioo.openmoa.config.RHYTHM_POSITION
 import pe.aioo.openmoa.config.RHYTHM_TRANSPARENCY
@@ -30,6 +36,7 @@ import pe.aioo.openmoa.config.keyboardHaptics
 import pe.aioo.openmoa.config.keyboardHeightPx
 import pe.aioo.openmoa.config.keyboardPreferences
 import pe.aioo.openmoa.config.keyboardProfile
+import pe.aioo.openmoa.hangul.SwipeDirection
 import pe.aioo.openmoa.stats.InputStatistics
 import pe.aioo.openmoa.view.RhythmScore.Grade
 import pe.aioo.openmoa.view.RhythmStyle.Phase
@@ -49,9 +56,14 @@ internal class RhythmBar(private val anchor: View) : View(anchor.context) {
         inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
         animationStyle = 0
     }
-    private var ink = RhythmInk(anchor)
+    private lateinit var ink: RhythmInk
     private var opacity = 1f
     private val prefs = context.keyboardPreferences
+    val fighter = if (prefs.getBoolean(FIGHT_OVERLAY, false)) prefs.fighter else null
+    private val arena = fighter?.let { FightArena(resources, it) }
+    val fight = arena?.state
+    private val anchorLocation = IntArray(2)
+    private var anchorTop = 0
     private val clock = Handler(Looper.getMainLooper())
     private val advance = Runnable { updatePhase() }
     private var phase = Phase.CLOSED
@@ -75,37 +87,81 @@ internal class RhythmBar(private val anchor: View) : View(anchor.context) {
         addUpdateListener { _, _, _ -> invalidate() }
     }
 
+    init {
+        if (fight == null) ink = RhythmInk(anchor)
+        else if (anchor is KeyboardFrameLayout) {
+            anchor.doOnPreDraw {
+                if (anchor.rhythmBar === this) positionPopup()
+            }
+            anchor.invalidate()
+        }
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        ink = RhythmInk(anchor)
+        if (fight == null) ink = RhythmInk(anchor)
         invalidate()
     }
 
-    fun hit(x: Float, y: Float, time: Long) {
-        showHit(score.hit(x, y, time))
+    fun hit(x: Float, y: Float, time: Long, pointer: Int) {
+        if (fight == null) showHit(score.hit(x, y, time))
+        else fight.press(RhythmScore.gradeAt(x, y), pointer)?.let(::play)
+    }
+
+    fun onTyped(before: String, after: String, swipe: SwipeDirection?) {
+        fight?.typed(before, after, swipe, SystemClock.uptimeMillis())?.let(::play)
+    }
+
+    private fun play(move: FightState.Move) {
+        arena?.start(move, SystemClock.uptimeMillis())
+        invalidate()
     }
 
     fun onHangul(before: String?, resolved: String?, after: String?) {
-        score.hangul(before, resolved, after, SystemClock.uptimeMillis())
+        if (fight == null) score.hangul(before, resolved, after, SystemClock.uptimeMillis())
     }
 
     fun onDelete() {
-        if (score.breakCombo(SystemClock.uptimeMillis())) showHit(Grade.BAD)
+        if (fight != null) {
+            fight.clearStep()
+            play(FightState.Move.BAD)
+        } else if (score.breakCombo(SystemClock.uptimeMillis())) showHit(Grade.BAD)
     }
 
     fun onSeparator() {
+        fight?.clearStep()
         val now = SystemClock.uptimeMillis()
-        if (score.separator(now)) schedule(now)
+        if (fight == null && score.separator(now)) schedule(now)
     }
 
     private fun positionPopup() {
+        anchor.getLocationOnScreen(anchorLocation)
+        anchorTop = anchorLocation[1]
         opacity = 1f - prefs.getInt(RHYTHM_TRANSPARENCY, DEFAULT_RHYTHM_TRANSPARENCY).coerceIn(0, 100) / 100f
         val metrics = context.getSystemService(WindowManager::class.java).currentWindowMetrics
         val safe = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
         val bottom = metrics.bounds.bottom - safe.bottom
-        val y = if (prefs.getBoolean(RHYTHM_FIXED, false)) {
+        val fixed = prefs.getBoolean(if (fight != null) FIGHT_FIXED else RHYTHM_FIXED, false)
+        val key = if (fight != null && !fixed && anchor is KeyboardFrameLayout)
+            anchor.findViewById<View>(R.id.ssangjieutKey) else null
+        arena?.centers?.fill(metrics.bounds.width() / 2f)
+        val y = if (fixed) {
             Style.screenTop(metrics.bounds.top + safe.top, bottom, popup.height,
-                prefs.getInt(RHYTHM_POSITION, DEFAULT_RHYTHM_POSITION))
+                prefs.getInt(if (fight != null) FIGHT_POSITION else RHYTHM_POSITION, DEFAULT_RHYTHM_POSITION))
+        } else if (arena != null && key != null && key.isShown && key.height > 0) {
+            val location = IntArray(2)
+            val row = intArrayOf(R.id.ssangbieupKey, R.id.ssangjieutKey, R.id.ssangdigeutKey,
+                R.id.ssanggiyeokKey, R.id.ssangsiotKey)
+            row.forEachIndexed { index, id ->
+                val cell = anchor.findViewById<View>(id) ?: key
+                cell.getLocationOnScreen(location)
+                arena.centers[index] = location[0] - metrics.bounds.left + cell.width / 2f
+            }
+            key.getLocationOnScreen(location)
+            location[1] + key.height - popup.height
+        } else if (arena != null && anchor !is KeyboardFrameLayout) {
+            arena.centers.fill(metrics.bounds.width() * .35f)
+            bottom - context.keyboardHeightPx(context.keyboardProfile) * 4 / 5 - popup.height
         } else {
             val center = if (anchor is KeyboardFrameLayout) {
                 IntArray(2).also(anchor::getLocationOnScreen)[1] + anchor.firstRowCenter
@@ -128,8 +184,13 @@ internal class RhythmBar(private val anchor: View) : View(anchor.context) {
 
     fun hidePopup() = popup.dismiss()
 
+    fun placementChanged() {
+        if (fight != null && popup.isShowing) positionPopup() else hidePopup()
+    }
+
     fun preview() {
         positionPopup()
+        if (fight != null) play(FightState.Move.MAX)
         clock.removeCallbacks(endPreview)
         clock.postDelayed(endPreview, 1400)
     }
@@ -211,6 +272,23 @@ internal class RhythmBar(private val anchor: View) : View(anchor.context) {
 
     override fun onDraw(canvas: Canvas) {
         val now = SystemClock.uptimeMillis()
+        if (arena != null) {
+            // The IME window can finish moving after its first layout without resizing the keys.
+            if (anchor is KeyboardFrameLayout && popup.isShowing) {
+                anchor.getLocationOnScreen(anchorLocation)
+                if (anchorLocation[1] != anchorTop) {
+                    post { if (popup.isShowing) positionPopup() }
+                    return
+                }
+            }
+            val motion = ValueAnimator.areAnimatorsEnabled()
+            canvas.layer(opacity) { arena.draw(this, width, height, now, motion) }
+            if (motion && opacity > 0f && popup.isShowing) {
+                if (arena.active(now)) postInvalidateOnAnimation()
+                else postInvalidateDelayed(125)
+            }
+            return
+        }
         val idle = now - lastInput
         val fading = phase == Phase.FADE || phase == Phase.CLOSING
         val fade = if (fading) progress(idle - (phase.untilMs - Style.FADE_MS), Style.FADE_MS) else 0f
@@ -294,7 +372,7 @@ internal class RhythmBar(private val anchor: View) : View(anchor.context) {
     }
 
     fun dismiss() {
-        if (anchor is KeyboardFrameLayout) InputStatistics(context).recordRhythm(score)
+        if (fight == null && anchor is KeyboardFrameLayout) InputStatistics(context).recordRhythm(score)
         clock.removeCallbacks(endPreview)
         clock.removeCallbacks(advance)
         punch.cancel()

@@ -98,7 +98,7 @@ internal fun View.keyPressFeedback(event: MotionEvent?, preview: ViewGroup? = nu
             face = hit
             if (bar != null && event?.actionMasked == MotionEvent.ACTION_DOWN &&
                 (board.tag == "ko" || board.tag == "en") && hit.defaultLabel.singleOrNull()?.isLetter() == true) {
-                bar.hit((px - hit.left) / hit.width, (py - hit.top) / hit.height, event.eventTime)
+                bar.hit((px - hit.left) / hit.width, (py - hit.top) / hit.height, event.eventTime, event.getPointerId(0))
             }
         }
     }

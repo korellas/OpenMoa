@@ -504,7 +504,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
                         if (currentReview().applied) "보정 적용 중" else "기본값"
                     Section.INPUT -> "키 효과 · 햅틱 · 길게 누르기"
                     Section.KEYS -> "한글 · 영문"
-                    Section.STATS -> if (prefs.getBoolean(RHYTHM_SCORE, false)) "리듬 기록 · 타점 통계"
+                    Section.STATS -> if (prefs.getBoolean(RHYTHM_SCORE, false) && !prefs.getBoolean(FIGHT_OVERLAY, false)) "리듬 기록 · 타점 통계"
                         else if (prefs.getBoolean("statistics", false)) "기록 중" else "기록 안 함"
                     Section.BOARD -> "${profileName(keyboardProfile)} · ${(keyboardHeightPx(keyboardProfile) / resources.displayMetrics.density).roundToInt()}dp"
                     Section.THEME -> themeName()
@@ -690,17 +690,25 @@ class SettingsActivity : KeyboardSettingsScreen() {
             setBackgroundResource(android.R.drawable.list_selector_background)
             setOnClickListener { input.text.clear() }
         }, dp(48), dp(48))
+        segments(parent, KeyEffect.entries.map { it.label }, prefs.keyEffect.ordinal) {
+            prefs.keyEffect = KeyEffect.entries[it]
+            samples.getChildAt(samples.childCount / 2).keyPressFeedback(null, preview)
+        }
+        return input
+    }
+
+    private fun segments(parent: LinearLayout, labels: List<String>, selected: Int,
+                         decorate: RadioButton.(Int) -> Unit = {}, choose: (Int) -> Unit) {
         val selector = RadioGroup(this).apply {
             orientation = RadioGroup.HORIZONTAL
             background = surface(getColor(R.color.settings_chip))
             setPadding(dp(3), dp(3), dp(3), dp(3))
         }
         parent.addView(selector, -1, -2)
-        val selected = prefs.keyEffect
-        for (effect in KeyEffect.entries) {
+        for ((index, label) in labels.withIndex()) {
             val option = RadioButton(this).apply {
                 id = View.generateViewId()
-                text = effect.label
+                text = label
                 textSize = 15f
                 gravity = Gravity.CENTER
                 buttonDrawable = null
@@ -711,32 +719,37 @@ class SettingsActivity : KeyboardSettingsScreen() {
                 }
                 setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
                     intArrayOf(getColor(R.color.settings_surface), getColor(R.color.settings_secondary))))
-                isChecked = effect == selected
+                isChecked = index == selected
+                decorate(index)
             }
             selector.addView(option, RadioGroup.LayoutParams(0, -2, 1f))
         }
         selector.setOnCheckedChangeListener { group, id ->
-            prefs.keyEffect = KeyEffect.entries[group.indexOfChild(group.findViewById(id))]
-            samples.getChildAt(samples.childCount / 2).keyPressFeedback(null, preview)
+            choose(group.indexOfChild(group.findViewById(id)))
         }
-        return input
     }
 
-    private fun rhythmControls(parent: LinearLayout, trial: EditText) {
+    private fun gameControls(parent: LinearLayout, trial: EditText) {
         val panel = LinearLayout(keyboardContext(this)).apply { orientation = LinearLayout.VERTICAL }
         var sample: RhythmBar? = null
         fun showSample() {
+            if (prefs.getBoolean(FIGHT_OVERLAY, false) && trial.hasFocus() &&
+                trial.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true) return
             val bar = sample ?: RhythmBar(panel).also { sample = it }
             bar.preview()
         }
         trial.doAfterTextChanged { sample?.hidePopup() }
-        fun slider(title: String, key: String, initial: Int, label: TextView): SeekBar {
+        fun fighting() = prefs.getBoolean(FIGHT_OVERLAY, false)
+        fun fixedKey() = if (fighting()) FIGHT_FIXED else RHYTHM_FIXED
+        fun positionKey() = if (fighting()) FIGHT_POSITION else RHYTHM_POSITION
+        fun defaultLocation() = if (fighting()) "위치   키보드 된소리 줄" else "위치   키보드 첫 줄"
+        fun slider(title: String, key: () -> String, initial: Int, label: TextView): SeekBar {
             return SeekBar(this).apply {
                 max = 100
-                progress = prefs.getInt(key, initial)
+                progress = prefs.getInt(key(), initial)
                 contentDescription = title
                 fun refresh() {
-                    label.text = if (isEnabled) "$title   $progress%" else "위치   키보드 첫 줄"
+                    label.text = if (isEnabled) "$title   $progress%" else defaultLocation()
                     stateDescription = "$progress%"
                 }
                 refresh()
@@ -744,7 +757,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
                     override fun onProgressChanged(bar: SeekBar, n: Int, user: Boolean) {
                         refresh()
                         if (user) {
-                            prefs.edit().putInt(key, n).apply()
+                            prefs.edit().putInt(key(), n).apply()
                             showSample()
                         }
                     }
@@ -754,34 +767,77 @@ class SettingsActivity : KeyboardSettingsScreen() {
                 panel.addView(this, -1, dp(48))
             }
         }
-        val enabled = toggle(parent, "리듬 점수판", prefs.getBoolean(RHYTHM_SCORE, false)) {
-            prefs.edit().putBoolean(RHYTHM_SCORE, it).apply()
-            panel.visibility = if (it) View.VISIBLE else View.GONE
-            if (!it) sample?.dismiss()
-        }
+        val picker = column().apply { setPadding(dp(12), dp(16), dp(12), dp(8)) }
+        parent.addView(picker, -1, -2)
+        text(picker, "게임 오버레이", 16).setPadding(dp(4), 0, 0, dp(8))
         parent.addView(panel, -1, -2)
-        panel.visibility = if (enabled.isChecked) View.VISIBLE else View.GONE
-        text(panel, "한글·영문 키를 ${RhythmScore.COMBO_MS / 1000.0}초 안에 GOOD 이상으로 이어 치세요. 지우면 콤보가 끊기고, 공백과 엔터는 시간을 연장해요.", 14,
-            R.color.settings_secondary).setPadding(dp(16), 0, dp(16), dp(8))
+        val characters = column().apply { setPadding(dp(12), 0, dp(12), dp(10)) }
+        panel.addView(characters, -1, -2)
+        segments(characters, Fighter.entries.map { it.label }, prefs.fighter.ordinal, decorate = { index ->
+            val fighter = Fighter.entries[index]
+            val portrait = getDrawable(fighter.portrait)!!.mutate().apply {
+                setBounds(0, 0, dp(46), dp(46))
+                setFilterBitmap(false)
+            }
+            setCompoundDrawablesRelative(portrait, null, null, null)
+            setPadding(dp(12), dp(5), dp(22), dp(5))
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            background = android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_checked),
+                    surface(getColor(R.color.settings_surface), fighter.accent))
+            }
+            setTextColor(getColor(R.color.settings_ink))
+        }) { index ->
+            sample?.dismiss()
+            sample = null
+            prefs.fighter = Fighter.entries[index]
+            showSample()
+        }
+        val hint = text(panel, "", 14, R.color.settings_secondary).apply { setPadding(dp(16), 0, dp(16), dp(8)) }
+        fun refreshMode() {
+            panel.visibility = if (prefs.getBoolean(RHYTHM_SCORE, false)) View.VISIBLE else View.GONE
+            val fighting = prefs.getBoolean(FIGHT_OVERLAY, false)
+            characters.visibility = if (fighting) View.VISIBLE else View.GONE
+            hint.text = if (fighting)
+                "한 어절에서 펀치 → 강펀치 → 발차기 → 화염 → 상승기 순으로 나가요. 7글자째부터는 초필살기!\nGOOD은 상대가 막고, 빗맞히거나 지우면 반격해요. ←← · →→로 이동해요."
+            else "한글·영문 키를 ${RhythmScore.COMBO_MS / 1000.0}초 안에 GOOD 이상으로 이어 치세요. 지우면 콤보가 끊기고, 공백과 엔터는 시간을 연장해요."
+        }
+        refreshMode()
+        val selected = when {
+            !prefs.getBoolean(RHYTHM_SCORE, false) -> 0
+            prefs.getBoolean(FIGHT_OVERLAY, false) -> 2
+            else -> 1
+        }
         fun label() = text(panel, "", 15).apply { setPadding(dp(16), 0, dp(16), 0) }
         lateinit var position: SeekBar
         lateinit var positionLabel: TextView
         fun setFixed(fixed: Boolean) {
             position.isEnabled = fixed
-            positionLabel.text = if (fixed) "화면 위에서   ${position.progress}%" else "위치   키보드 첫 줄"
+            positionLabel.text = if (fixed) "화면 위에서   ${position.progress}%" else defaultLocation()
         }
-        val fixed = toggle(panel, "화면에 위치 고정", prefs.getBoolean(RHYTHM_FIXED, false)) {
-            prefs.edit().putBoolean(RHYTHM_FIXED, it).apply()
+        val fixed = toggle(panel, "화면에 위치 고정", prefs.getBoolean(fixedKey(), false)) {
+            if (it == prefs.getBoolean(fixedKey(), false)) return@toggle
+            prefs.edit().putBoolean(fixedKey(), it).apply()
             setFixed(it)
             showSample()
         }
         positionLabel = label()
-        position = slider("화면 위에서", RHYTHM_POSITION, DEFAULT_RHYTHM_POSITION, positionLabel)
+        position = slider("화면 위에서", ::positionKey, DEFAULT_RHYTHM_POSITION, positionLabel)
         setFixed(fixed.isChecked)
-        val transparency = slider("투명도", RHYTHM_TRANSPARENCY, DEFAULT_RHYTHM_TRANSPARENCY, label())
+        segments(picker, listOf("끄기", "리듬게임", "격투게임"), selected) { mode ->
+            sample?.dismiss()
+            sample = null
+            prefs.edit().putBoolean(RHYTHM_SCORE, mode != 0).putBoolean(FIGHT_OVERLAY, mode == 2).apply()
+            refreshMode()
+            fixed.isChecked = prefs.getBoolean(fixedKey(), false)
+            position.progress = prefs.getInt(positionKey(), DEFAULT_RHYTHM_POSITION)
+            setFixed(fixed.isChecked)
+            if (mode != 0) showSample()
+        }
+        val transparency = slider("투명도", { RHYTHM_TRANSPARENCY }, DEFAULT_RHYTHM_TRANSPARENCY, label())
         val actions = row(panel).apply { gravity = Gravity.END }
         button(actions, "기본값 복원") {
-            prefs.edit().remove(RHYTHM_POSITION).remove(RHYTHM_TRANSPARENCY).apply()
+            prefs.edit().remove(positionKey()).remove(RHYTHM_TRANSPARENCY).apply()
             fixed.isChecked = false
             position.progress = DEFAULT_RHYTHM_POSITION
             transparency.progress = DEFAULT_RHYTHM_TRANSPARENCY
@@ -803,7 +859,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
             setPadding(dp(12), dp(12), dp(12), 0)
             effects.addView(this, -1, -2)
         })
-        rhythmControls(effects, trial)
+        gameControls(effects, trial)
         toggle(effects, "키를 누를 때 글자 팝업", prefs.getBoolean("gesturePreview", true)) {
             prefs.edit().putBoolean("gesturePreview", it).apply()
         }
@@ -1085,7 +1141,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
         val grades = RhythmScore.Grade.entries
         val hits = grades.sumOf(stats::recent)
         if (hits == 0L) {
-            text(card, "입력 및 제스처에서 리듬 점수판을 켜고 글자를 입력해 보세요. 키보드를 닫으면 결과가 여기에 표시돼요.", 15)
+            text(card, "입력 및 제스처의 게임 오버레이에서 리듬게임을 선택하고 글자를 입력해 보세요. 키보드를 닫으면 결과가 여기에 표시돼요.", 15)
         } else {
             val top = row(card)
             fun metric(title: String, value: String) {

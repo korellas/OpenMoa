@@ -1,5 +1,6 @@
 package pe.aioo.openmoa.view.message
 
+import pe.aioo.openmoa.hangul.SwipeDirection
 import pe.aioo.openmoa.stats.KeyStroke
 
 class StringKeyMessage(
@@ -7,4 +8,5 @@ class StringKeyMessage(
     val stroke: KeyStroke? = null,
     val gestureContinuation: Boolean = false,
     val codaCandidate: String? = null,
+    val swipe: SwipeDirection? = null,
 ) : BaseKeyMessage()
