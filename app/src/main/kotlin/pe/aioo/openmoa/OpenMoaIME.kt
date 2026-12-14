@@ -46,6 +46,8 @@ import pe.aioo.openmoa.databinding.OpenMoaImeBinding
 import pe.aioo.openmoa.hangul.HangulAssembler
 import pe.aioo.openmoa.view.keyboardview.*
 import pe.aioo.openmoa.view.keyboardview.qwerty.QuertyView
+import pe.aioo.openmoa.config.RHYTHM_SCORE
+import pe.aioo.openmoa.view.RhythmBar
 import pe.aioo.openmoa.view.KeyLayout
 import pe.aioo.openmoa.view.message.BaseKeyMessage
 import pe.aioo.openmoa.view.message.LiteralKeyMessage
@@ -271,6 +273,7 @@ class OpenMoaIME : InputMethodService() {
         when {
             key == null || key == "customTheme" || key == "paperTheme" || key == "systemTheme" ||
                 key == "originalBoardProportions" || key.startsWith("theme.color.") -> themeChanged = true
+            key == RHYTHM_SCORE -> if (isInputViewShown) updateRhythmBar(currentInputEditorInfo)
             key == "imgbbHidden" || key.startsWith("layout135Restored.") -> Unit
             else -> preferencesChanged = true
         }
@@ -364,6 +367,9 @@ class OpenMoaIME : InputMethodService() {
             }
             is SpecialKeyMessage -> {
                 val key = message.key
+                if (key == SpecialKey.BACKSPACE || key == SpecialKey.DELETE) {
+                    binding.keyboardFrameLayout.rhythmBar?.onDelete()
+                }
                 if (key != SpecialKey.BACKSPACE && key != SpecialKey.ENTER) statistics.finishCoda(null)
                 // Process for special key
                 when (key) {
@@ -407,6 +413,7 @@ class OpenMoaIME : InputMethodService() {
                         }
                     }
                     SpecialKey.ENTER -> {
+                        binding.keyboardFrameLayout.rhythmBar?.onSeparator()
                         finishComposing()
                         val action = currentInputEditorInfo.imeOptions and (
                             EditorInfo.IME_MASK_ACTION or
@@ -548,6 +555,7 @@ class OpenMoaIME : InputMethodService() {
             }
             is StringKeyMessage -> {
                 val key = message.key
+                if (key == " ") binding.keyboardFrameLayout.rhythmBar?.onSeparator()
                 val letter = key.singleOrNull()
                 if (letter != null && (letter in 'A'..'Z' || letter in 'a'..'z')) {
                     // Process for Alphabet key
@@ -722,11 +730,23 @@ class OpenMoaIME : InputMethodService() {
         return view
     }
 
+    private fun updateRhythmBar(info: EditorInfo?) {
+        val frame = binding.keyboardFrameLayout
+        val trial = info?.packageName == packageName && info.extras?.containsKey(SettingsActivity.TRIAL_PROFILE) == true
+        val enabled = keyboardPreferences.getBoolean(RHYTHM_SCORE, false) && info != null &&
+            (trial || (info.packageName != packageName && !info.isPrivateInput() &&
+                info.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT))
+        if (enabled == (frame.rhythmBar != null)) return
+        frame.rhythmBar?.dismiss()
+        frame.rhythmBar = if (enabled) RhythmBar(frame) else null
+    }
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         captureClipboard()
         statistics.resetSession()
         if (themeChanged) setInputView(onCreateInputView())
+        updateRhythmBar(info)
         binding.keyboardFrameLayout.cursorTools.apply {
             resetGesture()
             hasSelection = info != null && info.initialSelStart >= 0 && info.initialSelEnd >= 0 &&
@@ -822,6 +842,7 @@ class OpenMoaIME : InputMethodService() {
             clearInlineSuggestions()
             binding.keyboardFrameLayout.cursorTools.resetGesture()
             binding.keyboardFrameLayout.keyPreview.dismiss()
+            updateRhythmBar(null)
         }
         if (insertPanel != null || hanjaPanel != null) setKeyboard(imeMode)
         if (::keyboardViews.isInitialized) {

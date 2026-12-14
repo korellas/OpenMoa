@@ -474,6 +474,12 @@ class KeyboardFeedbackTest {
                 activity.onActivity {
                     val one = frame.findViewById<View>(R.id.oneKey)
                     assertFalse("number preview should expire", visible(one, "1"))
+                    prefs.edit().putBoolean(setting, false).apply()
+                    one.touch(MotionEvent.ACTION_DOWN)
+                    assertFalse(visible(one, "1"))
+                    one.touch(MotionEvent.ACTION_UP)
+                    assertEquals(listOf("q", "1", "1"), messages)
+                    prefs.edit().putBoolean(setting, true).apply()
                     frame.setKeyboardView(OpenMoaView(keyboardContext(it)))
                 }
                 instrument.waitForIdleSync()

@@ -29,8 +29,10 @@ internal var SharedPreferences.keyboardHaptics: Boolean
     get() = getBoolean("keyboardHaptics", true)
     set(value) { edit().putBoolean("keyboardHaptics", value).apply() }
 
+internal const val RHYTHM_SCORE = "rhythmScore"
+
 internal enum class KeyEffect(val label: String) {
-    NONE("없음"), RIPPLE("오로라"), CONFETTI("별가루")
+    NONE("없음"), RIPPLE("오로라"), CONFETTI("별가루"), WAVE("번짐"), TINT("컬러키")
 }
 
 internal var SharedPreferences.keyEffect: KeyEffect

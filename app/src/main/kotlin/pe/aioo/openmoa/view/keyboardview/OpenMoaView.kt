@@ -149,7 +149,7 @@ class OpenMoaView : ConstraintLayout {
                                 binding.iKey.isPressed = key === binding.iKey
                                 binding.euKey.isPressed = key === binding.euKey
                                 binding.araeaKey.isPressed = key === binding.araeaKey
-                                key.keyPressFeedback()
+                                key.keyPressFeedback(ev)
                                 if (moeum != null) sendKeyMessage(StringKeyMessage(moeum))
                             }
                             touchedMoeum = vowel

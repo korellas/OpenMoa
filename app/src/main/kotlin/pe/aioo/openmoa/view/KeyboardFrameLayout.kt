@@ -79,6 +79,7 @@ class KeyboardFrameLayout : FrameLayout {
     var onKeyMessage: ((BaseKeyMessage) -> Unit)? = null
     internal var showControls = true
     internal val keyPreview = KeyPreview()
+    internal var rhythmBar: RhythmBar? = null
 
     private lateinit var binding: KeyboardFrameLayoutBinding
 
@@ -321,6 +322,7 @@ class KeyboardFrameLayout : FrameLayout {
         splitHandle.clearBoard()
         splitOffset = 0f
         keyPreview.dismiss()
+        rhythmBar?.dismiss()
         super.onDetachedFromWindow()
     }
 }

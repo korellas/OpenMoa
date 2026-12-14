@@ -4,6 +4,12 @@
     android:layout_height="match_parent">
 
     <FrameLayout
+        android:id="@+id/keyEffectBackground"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no" />
+
+    <FrameLayout
         android:id="@+id/keyboardLayout"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />

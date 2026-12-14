@@ -125,7 +125,7 @@ internal class CursorTools(context: Context) : FrameLayout(context) {
                 moved = false
                 held = false
                 pad.isPressed = true
-                pad.keyPressFeedback()
+                pad.keyPressFeedback(event)
                 pad.postDelayed(hold, context.keyboardPreferences.holdDelayMs())
             }
             MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
