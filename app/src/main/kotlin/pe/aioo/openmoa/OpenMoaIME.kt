@@ -71,6 +71,7 @@ class OpenMoaIME : InputMethodService() {
     }
     private var hanjaPanel: HanjaPanel? = null
     private val clipboardHistory by lazy { ClipboardHistory(this) }
+    private var screenshotObserver: ScreenshotObserver? = null
     private val otpEngine by lazy { ClipboardOtp(applicationContext) }
     private val otpWorker = Executors.newSingleThreadExecutor()
     private var otpTask: Future<*>? = null
@@ -89,9 +90,28 @@ class OpenMoaIME : InputMethodService() {
         insertPanel?.refreshClips()
     }
 
+    private val privateInput get() = currentInputStarted && currentInputEditorInfo?.isPrivateInput() == true
+
     private fun captureClipboard() {
-        val privateInput = currentInputStarted && currentInputEditorInfo?.isPrivateInput() == true
         clipboardHistory.capture(allow = !privateInput) { insertPanel?.refreshClips() }
+    }
+
+    private fun updateScreenshotObserver() {
+        screenshotObserver?.stopWatching()
+        screenshotObserver = null
+        if (!keyboardPreferences.getBoolean(ScreenshotObserver.ENABLED, false)) return
+        val tree = ScreenshotObserver.grantedTree(this) ?: return
+        screenshotObserver = ScreenshotObserver(this, tree) { source, clip ->
+            if (source === screenshotObserver && !privateInput &&
+                !getSystemService(android.app.KeyguardManager::class.java).isDeviceLocked) {
+                try {
+                    clipboardHistory.manager.setPrimaryClip(clip)
+                } catch (_: SecurityException) {
+                    // The folder grant can be revoked between the event and publication.
+                    updateScreenshotObserver()
+                }
+            }
+        }.also { it.startWatching() }
     }
 
     private fun otpRemaining(clip: ClipboardHistory.Clip?) =
@@ -273,13 +293,14 @@ class OpenMoaIME : InputMethodService() {
     private var preferencesChanged = false
     private var themeChanged = false
     private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key == ScreenshotObserver.ENABLED) updateScreenshotObserver()
         when {
             key == null || key == "customTheme" || key == "paperTheme" || key == "systemTheme" ||
                 key == "originalBoardProportions" || key.startsWith("theme.color.") -> themeChanged = true
             key == RHYTHM_SCORE -> if (isInputViewShown) updateRhythmBar(currentInputEditorInfo)
             key == RHYTHM_FIXED || key == RHYTHM_POSITION || key == RHYTHM_TRANSPARENCY ->
                 if (isInputViewShown) binding.keyboardFrameLayout.rhythmBar?.hidePopup()
-            key == "imgbbHidden" || key.startsWith("layout135Restored.") -> Unit
+            key == ScreenshotObserver.ENABLED || key == "imgbbHidden" || key.startsWith("layout135Restored.") -> Unit
             else -> preferencesChanged = true
         }
     }
@@ -350,6 +371,7 @@ class OpenMoaIME : InputMethodService() {
             }
         }
         keyboardPreferences.registerOnSharedPreferenceChangeListener(preferenceListener)
+        updateScreenshotObserver()
     }
 
     private fun handleKeyMessage(message: BaseKeyMessage) {
@@ -897,6 +919,8 @@ class OpenMoaIME : InputMethodService() {
         otpHandler.removeCallbacks(expireOtp)
         otpWorker.shutdownNow()
         clipboardHistory.manager.removePrimaryClipChangedListener(clipListener)
+        screenshotObserver?.stopWatching()
+        screenshotObserver = null
         keyboardPreferences.unregisterOnSharedPreferenceChangeListener(preferenceListener)
         super.onDestroy()
     }

@@ -2,6 +2,7 @@ package pe.aioo.openmoa
 
 import android.app.AlertDialog
 import android.content.ComponentName
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.os.Bundle
 import android.graphics.drawable.GradientDrawable
@@ -33,6 +34,7 @@ import kotlin.math.roundToInt
 
 class SettingsActivity : KeyboardSettingsScreen() {
     companion object {
+        private const val PICK_SCREENSHOTS = 1
         internal const val TRIAL_PROFILE = "pe.aioo.openmoa.trialProfile"
         internal const val TRIAL_LANGUAGE = "pe.aioo.openmoa.trialLanguage"
     }
@@ -949,10 +951,42 @@ class SettingsActivity : KeyboardSettingsScreen() {
     private fun clipboardSettings() {
         val clips = ClipboardHistory(this)
         toggle(settingGroup(page), "복사한 내용 기록하기", clips.enabled) { clips.enabled = it }
+        val screenshots = settingGroup(page)
+        val tree = ScreenshotObserver.grantedTree(this)
+        if (tree == null) prefs.edit().remove(ScreenshotObserver.ENABLED).apply()
+        val enabled = prefs.getBoolean(ScreenshotObserver.ENABLED, false)
+        toggle(screenshots, "스크린샷 자동 복사", enabled) { on ->
+            if (on && tree == null) {
+                startActivityForResult(ScreenshotObserver.picker(), PICK_SCREENSHOTS)
+            } else {
+                prefs.edit().putBoolean(ScreenshotObserver.ENABLED, on).apply()
+            }
+        }
+        text(screenshots, "내장 저장공간의 Screenshots 폴더를 한 번 선택하면 새 스크린샷이 현재 클립보드를 덮어써요.",
+            14, R.color.settings_secondary).setPadding(dp(16), 0, dp(16), dp(12))
         settingRow(settingGroup(page), "클립보드 기록 비우기…", "고정한 항목을 포함해 저장된 문구와 사진 ${clips.list().size}개를 지워요.", kind = RowKind.DELETE) {
             AlertDialog.Builder(this).setMessage("고정한 항목을 포함해 키보드에 저장된 클립보드 기록을 모두 지울까요?")
                 .setNegativeButton("취소", null).setPositiveButton("모두 지우기") { _, _ -> clips.clear(); render() }.show()
         }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PICK_SCREENSHOTS) return
+        val uri = data?.data
+        if (resultCode == RESULT_OK && uri != null) {
+            if (!ScreenshotObserver.isScreenshotTree(uri)) {
+                Toast.makeText(this, "내장 저장공간의 DCIM 또는 Pictures 안에 있는 Screenshots 폴더를 선택해 주세요.", Toast.LENGTH_LONG).show()
+            } else {
+                try {
+                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    prefs.edit().putBoolean(ScreenshotObserver.ENABLED, true).apply()
+                } catch (_: SecurityException) {
+                    Toast.makeText(this, "스크린샷 폴더 읽기 권한을 저장할 수 없어요.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        render()
     }
 
     private fun dailySource(): Boolean = ordinarySource ?: currentReview(displayScope, handScope).board.let {
