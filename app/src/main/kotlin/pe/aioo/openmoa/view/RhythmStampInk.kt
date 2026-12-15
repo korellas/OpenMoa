@@ -22,7 +22,6 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 import pe.aioo.openmoa.view.RhythmStyle as Style
 
-/** What the stamp shows. Built once on Enter, so drawing allocates nothing. */
 internal class RhythmStamp(val tally: SentenceTally, val meta: String) {
     val rank: Rank = tally.rank
     val badge: Badge? = tally.badge
@@ -57,7 +56,6 @@ internal object StampStyle {
     const val META_DELAY_MS = 260L
     const val SLIDE_MS = 220L
     const val SLIDE_DP = 8f
-    const val HOLD_MS = 2100L
     const val ANIMATION_MS = META_DELAY_MS + SLIDE_MS
     const val HAPTIC_THUD_SCALE = .8f
     const val HAPTIC_CLICK_SCALE = .6f
@@ -214,7 +212,7 @@ internal class RhythmStampInk(anchor: View) {
         val label = stamp.badge?.label
         val percentWidth = percent.measureText(stamp.percent)
         val badgeWidth = label?.let { badge.measureText(it) + dp(StampStyle.LINE_GAP_DP) } ?: 0f
-        val column = maxOf(dp(StampStyle.COLUMN_MIN_DP), percentWidth + badgeWidth)
+        val column = maxOf(dp(StampStyle.COLUMN_MIN_DP), percentWidth + badgeWidth, meta.measureText(stamp.meta))
         val left = -(ink.width + dp(StampStyle.GAP_DP) + column) / 2
         val cy = dp(StampStyle.CENTER_Y_DP)
         val columnX = left + ink.width + dp(StampStyle.GAP_DP)

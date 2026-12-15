@@ -3,7 +3,7 @@ package pe.aioo.openmoa.view
 import pe.aioo.openmoa.view.RhythmScore.Grade
 
 /**
- * Judgments of one sentence, from its first hit to Enter. Immutable: [add] returns a new tally.
+ * Judgments accumulated until the rhythm score pauses. Immutable: [add] returns a new tally.
  * It only reads [Grade.points]; scoring in [RhythmScore] stays as it is.
  */
 internal class SentenceTally private constructor(

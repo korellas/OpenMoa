@@ -81,13 +81,6 @@ internal class RhythmBar(private val anchor: View) : View(anchor.context) {
     private var details = ""
     private var sentence = SentenceTally()
     private var stamp: RhythmStamp? = null
-    private var stampAt = 0L
-    private val fadeStamp = Runnable { invalidate() }
-    private val endStamp = Runnable {
-        stamp = null
-        phase = Phase.CLOSED
-        popup.dismiss()
-    }
     private val bounce = OvershootInterpolator(Style.OVERSHOOT_TENSION)
     private val scale = FloatValueHolder(1f)
     private val punch = SpringAnimation(scale).apply {
@@ -153,33 +146,6 @@ internal class RhythmBar(private val anchor: View) : View(anchor.context) {
         fight?.clearStep()
         val now = SystemClock.uptimeMillis()
         if (fight == null && score.separator(now)) schedule(now)
-    }
-
-    /** Enter: stamps the sentence's rank when it had enough judgments, else acts as a separator. */
-    fun onSentenceEnd() {
-        val tally = sentence
-        sentence = SentenceTally()
-        if (fight != null || !tally.isStampable) {
-            onSeparator()
-            return
-        }
-        if (!popup.isShowing) positionPopup()
-        val speed = score.hangulSpeed
-        val meta = (if (speed > 0) "$speed 타/분  ·  " else "") + "MAX ${score.maxCombo}"
-        stamp = RhythmStamp(tally, meta)
-        stampAt = SystemClock.uptimeMillis()
-        punch.cancel()
-        clock.removeCallbacks(advance)
-        clearStampTimers()
-        clock.postAtTime(fadeStamp, stampAt + StampStyle.HOLD_MS)
-        clock.postAtTime(endStamp, stampAt + StampStyle.HOLD_MS + Style.FADE_MS)
-        stampHaptic(tally.rank)
-        invalidate()
-    }
-
-    private fun clearStampTimers() {
-        clock.removeCallbacks(fadeStamp)
-        clock.removeCallbacks(endStamp)
     }
 
     private fun stampHaptic(rank: Rank) {
@@ -257,7 +223,6 @@ internal class RhythmBar(private val anchor: View) : View(anchor.context) {
 
     private fun showHit(result: Grade) {
         stamp = null
-        clearStampTimers()
         sentence = sentence.add(result)
         if (!popup.isShowing) positionPopup()
         lastHit = SystemClock.uptimeMillis()
@@ -313,6 +278,10 @@ internal class RhythmBar(private val anchor: View) : View(anchor.context) {
             mainValue = if (speed > 0) speed.toString() else total
             unit = if (speed > 0) "타/분" else "점"
             details = (if (speed > 0) "${total}점  ·  " else "") + "MAX ${score.maxCombo}"
+            if (sentence.isStampable) {
+                stamp = RhythmStamp(sentence, "$mainValue$unit  ·  $details")
+                if (popup.isShowing) stampHaptic(sentence.rank)
+            }
         }
         if (next >= Phase.DETAIL && phase < Phase.DETAIL) {
             score.pause()
@@ -355,10 +324,6 @@ internal class RhythmBar(private val anchor: View) : View(anchor.context) {
             }
             return
         }
-        stamp?.let {
-            drawStamp(canvas, it, now - stampAt)
-            return
-        }
         val idle = now - lastInput
         val fading = phase == Phase.FADE || phase == Phase.CLOSING
         val fade = if (fading) progress(idle - (phase.untilMs - Style.FADE_MS), Style.FADE_MS) else 0f
@@ -378,24 +343,22 @@ internal class RhythmBar(private val anchor: View) : View(anchor.context) {
                         if (digits.isNotEmpty()) drawCombo(this, now - lastHit, if (motion) age else Style.SHINE_MS)
                     }
                     Phase.SPEED, Phase.DETAIL, Phase.CLOSING -> {
-                        rise(idle - Style.SPEED_AT_MS) { ink.summary(this, mainValue, unit) }
-                        if (phase != Phase.SPEED) rise(idle - RhythmScore.PAUSE_MS) { ink.details(this, details) }
+                        val elapsed = idle - Style.SPEED_AT_MS
+                        val current = stamp
+                        if (current != null) {
+                            if (stampInk.draw(this, current, elapsed, ValueAnimator.areAnimatorsEnabled())) {
+                                postInvalidateOnAnimation()
+                            }
+                        } else {
+                            rise(elapsed) { ink.summary(this, mainValue, unit) }
+                            if (phase != Phase.SPEED) rise(idle - RhythmScore.PAUSE_MS) { ink.details(this, details) }
+                        }
                     }
                     Phase.CLOSED -> {
                         ink.grade(this, Grade.KOOL, 0f, Tier.GOLD)
                         ink.combo(this, "10", Tier.GOLD, Style.SHINE_MS)
                     }
                 }
-            }
-        }
-    }
-
-    private fun drawStamp(canvas: Canvas, current: RhythmStamp, elapsed: Long) {
-        val fade = if (elapsed > StampStyle.HOLD_MS) progress(elapsed - StampStyle.HOLD_MS, Style.FADE_MS) else 0f
-        canvas.withSave {
-            translate(width / 2f, 0f)
-            layer(opacity * (1f - fade) * (1f - fade)) {
-                if (stampInk.draw(this, current, elapsed, ValueAnimator.areAnimatorsEnabled())) postInvalidateOnAnimation()
             }
         }
     }
@@ -455,7 +418,6 @@ internal class RhythmBar(private val anchor: View) : View(anchor.context) {
         if (fight == null && anchor is KeyboardFrameLayout) InputStatistics(context).recordRhythm(score)
         clock.removeCallbacks(endPreview)
         clock.removeCallbacks(advance)
-        clearStampTimers()
         stamp = null
         sentence = SentenceTally()
         punch.cancel()
