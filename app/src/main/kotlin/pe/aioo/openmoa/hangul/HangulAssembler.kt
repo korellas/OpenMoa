@@ -57,13 +57,22 @@ class HangulAssembler {
         jamoList.addAll(codaKeys(lastJamo))
     }
 
-    private fun assembleLastMoeumIfCan(jamo: String): Boolean {
+    private fun assembleLastMoeumIfCan(jamo: String, dubeolsik: Boolean): Boolean {
         if (!jamoList.last().matches(MOEUM_REGEX)) {
             return false
         }
         val lastJamo = jamoList.removeAt(jamoList.lastIndex)
         jamoList.add(
-            when (lastJamo) {
+            if (dubeolsik) when (lastJamo + jamo) {
+                "ㅗㅏ" -> "ㅘ"
+                "ㅗㅐ" -> "ㅙ"
+                "ㅗㅣ" -> "ㅚ"
+                "ㅜㅓ" -> "ㅝ"
+                "ㅜㅔ" -> "ㅞ"
+                "ㅜㅣ" -> "ㅟ"
+                "ㅡㅣ" -> "ㅢ"
+                else -> lastJamo
+            } else when (lastJamo) {
                 "ㅏ" -> when (jamo) {
                     "ㅣ" -> "ㅐ"
                     "ㆍ" -> "ㅑ"
@@ -180,7 +189,7 @@ class HangulAssembler {
     internal val acceptsSimpleCoda get() = jamoList.size == 2 &&
         jamoList[0].matches(JAEUM_REGEX) && jamoList[1].singleOrNull()?.let { it in 'ㅏ'..'ㅣ' } == true
 
-    fun appendJamo(input: String, codaCandidate: String? = null): String? {
+    fun appendJamo(input: String, codaCandidate: String? = null, dubeolsik: Boolean = false): String? {
         originalOnset?.let { original ->
             if (input.matches(MOEUM_REGEX)) jamoList[jamoList.lastIndex] = original
         }
@@ -196,7 +205,7 @@ class HangulAssembler {
         if (jamo.matches(MOEUM_REGEX)) {
             disassembleLastJongseongIfCan()
         }
-        if (assembleLastMoeumIfCan(jamo)) {
+        if (assembleLastMoeumIfCan(jamo, dubeolsik)) {
             return null
         }
         if (assembleLastJongseongIfCan(jamo)) {

@@ -15,6 +15,7 @@ import android.os.SystemClock
 import android.text.InputType
 import android.util.Size
 import android.content.SharedPreferences
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -36,14 +37,17 @@ import androidx.autofill.inline.v1.InlineSuggestionUi
 import androidx.core.content.ContextCompat
 import androidx.core.view.isEmpty
 import pe.aioo.openmoa.config.keyboardContext
+import pe.aioo.openmoa.config.capsLockLanguageSwitch
 import pe.aioo.openmoa.config.keyboardPreferences
 import com.google.android.material.color.MaterialColors
 import pe.aioo.openmoa.stats.InputStatistics
+import pe.aioo.openmoa.stats.isPasswordInput
 import pe.aioo.openmoa.stats.isPrivateInput
 import pe.aioo.openmoa.config.keyboardProfile
 import pe.aioo.openmoa.config.Config
 import pe.aioo.openmoa.databinding.OpenMoaImeBinding
 import pe.aioo.openmoa.hangul.HangulAssembler
+import pe.aioo.openmoa.hangul.dubeolsikJamo
 import pe.aioo.openmoa.view.keyboardview.*
 import pe.aioo.openmoa.view.keyboardview.qwerty.QuertyView
 import pe.aioo.openmoa.config.FIGHT_OVERLAY
@@ -657,19 +661,106 @@ class OpenMoaIME : InputMethodService() {
         }
     }
 
-    private fun returnFromNonStringKeyboard() {
-        when (imeMode) {
-            IMEMode.IME_KO,
-            IMEMode.IME_KO_PUNCTUATION,
-            IMEMode.IME_KO_NUMBER,
-            IMEMode.IME_KO_ARROW,
-            IMEMode.IME_KO_PHONE,
-            IMEMode.IME_EMOJI -> setKeyboard(IMEMode.IME_KO)
-            IMEMode.IME_EN,
-            IMEMode.IME_EN_PUNCTUATION,
-            IMEMode.IME_EN_NUMBER,
-            IMEMode.IME_EN_ARROW,
-            IMEMode.IME_EN_PHONE -> setKeyboard(IMEMode.IME_EN)
+    private val koreanMode get() = when (imeMode) {
+        IMEMode.IME_KO, IMEMode.IME_KO_PUNCTUATION, IMEMode.IME_KO_NUMBER,
+        IMEMode.IME_KO_ARROW, IMEMode.IME_KO_PHONE, IMEMode.IME_EMOJI -> true
+        else -> false
+    }
+
+    private val handledKeys = mutableSetOf<Int>()
+    private var pendingRightAlt = false
+
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        pendingRightAlt = false
+        handledKeys.clear()
+        if (restarting && composingText.isNotEmpty()) finishComposing()
+    }
+
+    override fun onFinishInput() {
+        super.onFinishInput()
+        hangulAssembler.clear()
+        composingText = ""
+    }
+
+    private fun toggleHardwareLanguage() {
+        val next = if (koreanMode) IMEMode.IME_EN else IMEMode.IME_KO
+        if (isInputViewShown) {
+            setKeyboard(next)
+            setShiftAutomatically()
+        } else {
+            finishComposing()
+            imeMode = next
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val editor = currentInputEditorInfo
+        if (!currentInputStarted || editor == null || currentInputConnection == null ||
+            editor.inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT ||
+            editor.isPasswordInput() || !event.isFromSource(InputDevice.SOURCE_KEYBOARD) ||
+            event.flags and KeyEvent.FLAG_SOFT_KEYBOARD != 0
+        ) return super.onKeyDown(keyCode, event)
+
+        if (keyCode != KeyEvent.KEYCODE_ALT_RIGHT) pendingRightAlt = false
+        val useCapsLock = keyboardPreferences.capsLockLanguageSwitch
+        val plain = event.hasNoModifiers()
+        val typing = plain || event.hasModifiers(KeyEvent.META_SHIFT_ON)
+        when {
+            !useCapsLock && keyCode == KeyEvent.KEYCODE_ALT_RIGHT && !event.isShiftPressed && !event.isCtrlPressed &&
+                !event.isMetaPressed && event.metaState and KeyEvent.META_ALT_LEFT_ON == 0 -> {
+                if (event.repeatCount == 0) pendingRightAlt = true
+            }
+            plain && (keyCode == KeyEvent.KEYCODE_LANGUAGE_SWITCH ||
+                useCapsLock && keyCode == KeyEvent.KEYCODE_CAPS_LOCK) -> {
+                if (event.repeatCount == 0) toggleHardwareLanguage()
+            }
+            useCapsLock && !koreanMode && typing && event.isCapsLockOn &&
+                keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z -> {
+                // Android toggles the lock state even when the IME consumes Caps Lock.
+                val letter = event.getUnicodeChar(event.metaState and KeyEvent.META_CAPS_LOCK_ON.inv())
+                if (letter <= 0) return super.onKeyDown(keyCode, event)
+                if (composingText.isNotEmpty()) finishComposing()
+                currentInputConnection.commitText(String(Character.toChars(letter)), 1)
+            }
+            else -> {
+                val jamo = if (koreanMode && typing)
+                    dubeolsikJamo(keyCode, event.isShiftPressed) else null
+                val delete = plain && keyCode == KeyEvent.KEYCODE_DEL && hangulAssembler.getUnresolved() != null
+                if (jamo == null && !delete) {
+                    if (!KeyEvent.isModifierKey(keyCode) && composingText.isNotEmpty()) finishComposing()
+                    return super.onKeyDown(keyCode, event)
+                }
+                composeHardwareJamo(jamo)
+            }
+        }
+        handledKeys.add(keyCode)
+        return true
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (!handledKeys.remove(keyCode)) return super.onKeyUp(keyCode, event)
+        if (keyCode == KeyEvent.KEYCODE_ALT_RIGHT) {
+            if (pendingRightAlt && !event.isCanceled && currentInputStarted) toggleHardwareLanguage()
+            pendingRightAlt = false
+        }
+        return true
+    }
+
+    private fun composeHardwareJamo(jamo: String?) {
+        val connection = currentInputConnection ?: return
+        val prefix = composingText.removeSuffix(hangulAssembler.getUnresolved().orEmpty())
+        val resolved = if (jamo == null) {
+            hangulAssembler.removeLastJamo()
+            ""
+        } else hangulAssembler.appendJamo(jamo, dubeolsik = true).orEmpty()
+        composingText = hangulAssembler.getUnresolved().orEmpty()
+        connection.beginBatchEdit()
+        try {
+            if (prefix.isNotEmpty() || resolved.isNotEmpty()) connection.commitText(prefix + resolved, 1)
+            connection.setComposingText(composingText, 1)
+        } finally {
+            connection.endBatchEdit()
         }
     }
 
@@ -867,7 +958,7 @@ class OpenMoaIME : InputMethodService() {
                 )
             }
             else -> {
-                returnFromNonStringKeyboard()
+                setKeyboard(if (koreanMode) IMEMode.IME_KO else IMEMode.IME_EN)
                 setShiftAutomatically()
             }
         }

@@ -892,6 +892,15 @@ class SettingsActivity : KeyboardSettingsScreen() {
                 render()
             }
         }
+        label("물리 키보드")
+        val languageKeys = listOf("오른쪽 Alt", "Caps Lock")
+        val selectedKey = if (prefs.capsLockLanguageSwitch) 1 else 0
+        settingRow(settingGroup(page), "한영 전환 키", languageKeys[selectedKey], kind = RowKind.CHOOSE) {
+            choices("한영 전환 키", languageKeys, selectedKey) {
+                prefs.capsLockLanguageSwitch = it == 1
+                render()
+            }
+        }
     }
 
     private fun profileName(value: String) = if (value == "wide") "펼친 화면" else "커버"

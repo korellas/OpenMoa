@@ -7,8 +7,10 @@ import pe.aioo.openmoa.hangul.SwipeDirection
 import pe.aioo.openmoa.view.RhythmScore
 import kotlin.math.abs
 
-internal fun EditorInfo.isPrivateInput(): Boolean {
-    if (imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0) return true
+internal fun EditorInfo.isPrivateInput(): Boolean =
+    imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0 || isPasswordInput()
+
+internal fun EditorInfo.isPasswordInput(): Boolean {
     val variation = inputType and InputType.TYPE_MASK_VARIATION
     return when (inputType and InputType.TYPE_MASK_CLASS) {
         InputType.TYPE_CLASS_TEXT -> variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
