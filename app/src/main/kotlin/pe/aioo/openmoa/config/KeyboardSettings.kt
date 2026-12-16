@@ -105,13 +105,15 @@ val Context.originalBoardProportions: Boolean get() {
     return prefs.getBoolean(setting, false)
 }
 
+internal const val DEFAULT_WIDE_HEIGHT_DP = 252
+
 fun Context.keyboardHeightPx(profile: String): Int {
     val metrics = resources.displayMetrics
     val config = resources.configuration
     val prefs = keyboardPreferences
     val heightDp = when {
         prefs.contains("heightDp.$profile") -> prefs.getInt("heightDp.$profile", 280).coerceIn(220, 320).toFloat()
-        profile == "wide" -> 240f
+        profile == "wide" -> DEFAULT_WIDE_HEIGHT_DP.toFloat()
         originalBoardProportions -> config.smallestScreenWidthDp * .60f
         else -> 280f
     }
@@ -141,6 +143,11 @@ internal fun boardWidthKey(profile: String, language: String, position: BoardPos
     if (profile == "wide" && language == "en" && position == BoardPosition.FULL) "boardWidth.wide.en.full"
     else "boardWidth.$profile.$language"
 
+private fun Context.dockedWidthPx(width: Int, height: Int): Int {
+    val gripSpace = 96 * resources.displayMetrics.density
+    return minOf(height * 1.62f, width - gripSpace).roundToInt().coerceIn(width * 30 / 100, width)
+}
+
 fun Context.boardWidth(profile: String, language: String, position: BoardPosition,
                        referenceWidth: Int = (resources.configuration.smallestScreenWidthDp * resources.displayMetrics.density).toInt(),
                        boardHeight: Int = keyboardHeightPx(profile)): Int {
@@ -148,10 +155,8 @@ fun Context.boardWidth(profile: String, language: String, position: BoardPositio
     val initial = when {
         profile == "wide" && language == "en" && position == BoardPosition.CENTER -> 100 - keyboardPreferences.splitGap(profile, language, position)
         profile == "wide" && aligned -> {
-            // The cover keyboard is about 1.62 times as wide as it is tall.
             val width = referenceWidth.coerceAtLeast(1)
-            val gripSpace = 96 * resources.displayMetrics.density
-            (100 * minOf(boardHeight * 1.62f, width - gripSpace) / width).roundToInt()
+            (100f * dockedWidthPx(width, boardHeight) / width).roundToInt()
         }
         aligned -> 68
         else -> 100
@@ -162,6 +167,11 @@ fun Context.boardWidth(profile: String, language: String, position: BoardPositio
 
 internal fun Context.boardSpanPx(width: Int, profile: String, language: String, position: BoardPosition,
                                  numberPadPercent: Int? = null, height: Int = keyboardHeightPx(profile)): Int {
+    // Keep the default key width independent of whole-percent rounding on rotation.
+    if (numberPadPercent == null && profile == "wide" && language == "ko" && position in dockPositions &&
+        !keyboardPreferences.contains(boardWidthKey(profile, language, position))) {
+        return dockedWidthPx(width, height)
+    }
     val percent = numberPadPercent ?: boardWidth(profile, language, position, width, height)
     return width * percent / 100
 }

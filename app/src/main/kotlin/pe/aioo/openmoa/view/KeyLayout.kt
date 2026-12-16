@@ -454,7 +454,7 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
         }
         // Use manual layout parameters so the scaled settings preview shares the IME profile.
         val signature = buildList {
-            if (profile == "wide") add(prefs.getInt("heightDp.$profile", 240))
+            if (profile == "wide") add(prefs.getInt("heightDp.$profile", DEFAULT_WIDE_HEIGHT_DP))
             else if (!original || prefs.contains("heightDp.$profile")) add(prefs.getInt("heightDp.$profile", 280))
             add(position.ordinal); add(context.boardWidth(profile,language,position,width,height)); add(prefs.boardMargin(profile,language))
             add(prefs.splitGap(profile,language)); add(resources.configuration.orientation)

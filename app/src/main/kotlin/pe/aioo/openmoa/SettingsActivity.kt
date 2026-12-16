@@ -951,7 +951,7 @@ class SettingsActivity : KeyboardSettingsScreen() {
                 render()
             }
         }
-        val heights = listOf(240, 280, 320)
+        val heights = if (profile == "wide") listOf(240, DEFAULT_WIDE_HEIGHT_DP, 280, 320) else listOf(240, 280, 320)
         val names = heights.map { "${it}dp" }
         val currentHeight = (keyboardHeightPx(profile) / resources.displayMetrics.density).roundToInt()
         settingRow(boards, "자판 높이", "${currentHeight}dp", kind = RowKind.CHOOSE) {

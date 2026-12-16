@@ -99,10 +99,13 @@ class WideKeyboardControlsTest {
             val en = "position.wide.en"
             val hand = "cursorPadOnLeft"
             try {
-                prefs.edit().remove("heightDp.wide").putString(ko, "CENTER").putString(en, "SPLIT").putBoolean(hand, true).apply()
-                assertEquals(240, ctx.keyboardHeightPx("wide"))
+                prefs.edit().remove("heightDp.wide").remove("boardWidth.wide.ko")
+                    .putString(ko, "CENTER").putString(en, "SPLIT").putBoolean(hand, true).apply()
+                assertEquals(252, ctx.keyboardHeightPx("wide"))
                 frame.setKeyboardView(OpenMoaView(ctx))
                 layout(960)
+                val key = frame.findViewById<View>(R.id.giyeokKey)
+                val landscapeSize = key.width to key.height
                 val tools = frame.cursorTools
                 val pad = tools.allViews.single { it.contentDescription == "커서패드" }
                 val select = tools.allViews.filterIsInstance<TextView>().single { it.text == "선택" }
@@ -120,6 +123,7 @@ class WideKeyboardControlsTest {
                 assertEquals("복사", select.text)
                 prefs.edit().putBoolean(hand, false).apply()
                 layout(640)
+                assertEquals(landscapeSize, key.width to key.height)
                 val edit = tools.allViews.filterIsInstance<TextView>().single { it.text == "편집" }
                 assertEquals(View.VISIBLE, edit.visibility)
                 assertTrue(edit.right < 320 && pad.left > 320 && pad.width >= 48)
@@ -149,7 +153,7 @@ class WideKeyboardControlsTest {
                 assertEquals("FULL", prefs.getString(en, null))
                 val board = frame.findViewById<View>(R.id.constraintLayout)
                 assertEquals(960, board.width)
-                assertEquals(240, board.height)
+                assertEquals(252, board.height)
                 assertEquals(space.right, handle.left)
                 assertEquals(frame.findViewById<View>(R.id.commaQuestionDotExclamationKey).left, handle.right)
                 assertEquals(0, q.left)
@@ -170,13 +174,13 @@ class WideKeyboardControlsTest {
                 val letters = listOf(R.id.qKey, R.id.pKey, R.id.aKey, R.id.lKey, R.id.zKey, R.id.mKey)
                     .map { frame.findViewById<View>(it) }
                 assertTrue(letters.maxOf { it.width } - letters.minOf { it.width } <= 1)
-                assertTrue(letters.all { it.height == 48 })
+                assertTrue(letters.all { it.height in 50..51 })
                 assertEquals(48, handle.width)
                 assertTrue(handle.right <= frame.findViewById<View>(R.id.splitSpaceKey).left)
             } finally {
                 val restore = prefs.edit().apply {
                     for (key in listOf(ko, en, hand, "boardWidth.wide.en", "boardWidth.wide.en.full",
-                        "heightDp.wide", "originalBoardProportions", "splitGap.wide.en")) when (val value = saved[key]) {
+                        "heightDp.wide", "boardWidth.wide.ko", "originalBoardProportions", "splitGap.wide.en")) when (val value = saved[key]) {
                         is String -> putString(key, value)
                         is Boolean -> putBoolean(key, value)
                         is Int -> putInt(key, value)
