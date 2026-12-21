@@ -11,6 +11,7 @@ internal class MoeumGestureProcessor(
     private val returnThreshold: Float = threshold,
     private val measurementTarget: String? = null,
     private val measureEntry: Boolean = false,
+    private val checkAngles: Boolean = false,
 ) {
     private val originX = startX.toInt()
     private val originY = startY.toInt()
@@ -19,6 +20,9 @@ internal class MoeumGestureProcessor(
     private var lastSector = -1
     private var state: VowelNode? = null
     val vowel get() = state?.vowel
+    class Alternative(val vowel: String, val degrees: Double)
+    var alternative: Alternative? = null
+        private set
     var steps = 0
         private set
     var lastAcceptedAngle = 0.0
@@ -39,6 +43,18 @@ internal class MoeumGestureProcessor(
         val current = state
         return if (current == null || current.restart and bit != 0) firstVowels[sector]
             else current.next.firstOrNull { (mask, _) -> mask and bit != 0 }?.second
+    }
+
+    private fun adjacentVowel(angle: Double, sector: Int, next: VowelNode): Alternative? {
+        val left = SwipeAngles.wrap(angle - angles.sectorStart(sector))
+        val right = SwipeAngles.wrap(angles.sectorStart(sector + 1) - angle)
+        val degrees = minOf(left, right)
+        if (degrees >= ContextBoundary.MAX_ANGLE) return null
+        val other = (sector + if (left < right) 15 else 1) % 16
+        if (steps > 0 && (!isReturn(sector) || !isReturn(other))) return null
+        val candidate = continuation(other) ?: return null
+        if (candidate.vowel == next.vowel) return null
+        return Alternative(candidate.vowel, degrees)
     }
 
     fun returnSample(density: Float): ReturnSample? {
@@ -86,6 +102,8 @@ internal class MoeumGestureProcessor(
             steps = 0
         }
         val next = continuation(sector) ?: return null
+        // Keep the physical path intact so a later leg can still form a compound vowel.
+        if (checkAngles) alternative = adjacentVowel(angle, sector, next)
         lastAcceptedAngle = angle
         longestReturn = 0f
         lastDistanceOverThreshold = distance.toFloat() / required

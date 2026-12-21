@@ -18,6 +18,7 @@ import android.widget.TextView
 import com.google.android.material.color.MaterialColors
 import pe.aioo.openmoa.R
 import pe.aioo.openmoa.config.*
+import pe.aioo.openmoa.hangul.MoeumGestureProcessor
 import pe.aioo.openmoa.view.message.SpecialKey
 import pe.aioo.openmoa.view.message.SpecialKeyMessage
 import pe.aioo.openmoa.view.message.LiteralKeyMessage
@@ -57,6 +58,8 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
     private var down: MotionEvent? = null
     private var originX = 0f
     private var originY = 0f
+    internal var redirectedDown = false
+        private set
     private var reach = 0f
     private val ink = android.graphics.Rect()
     private var dragSlop = 0f
@@ -267,6 +270,20 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
     internal val distributionScope get() = board.touchMapScope
     internal val layoutScope get() = board.adaptiveScope
     internal fun codaCandidate() = board.codaCandidate(defaultLabel, left + originX, top + originY)
+    internal fun contextCandidate(vowel: String?) = board.contextHit(this, left + originX, top + originY, vowel)
+    internal val checkAngles get() = board.contextAngle != null && !board.overlapping && !redirectedDown &&
+        defaultLabel in board.densityCells && minOf(originX, width - originX) >= width * .2f &&
+        minOf(originY, height - originY) >= height * .2f
+
+    internal fun adjustedVowel(gesture: MoeumGestureProcessor): String? {
+        val alternative = gesture.alternative ?: return null
+        if (!checkAngles) return null
+        val width = board.contextAngle?.invoke(defaultLabel, gesture.vowel ?: return null, alternative.vowel) ?: return null
+        return alternative.vowel.takeIf { alternative.degrees < width }
+    }
+
+    internal fun isRedirectedAt(x: Float, y: Float) = board.boundaryAdjusted &&
+        (x < left || x >= right || y < top || y >= bottom || board.adaptive.hit(x, y) != defaultLabel)
     internal fun tapCell(): Pair<String, Int>? {
         val point = board.physical(left + originX, top + originY, "") ?: return null
         val bin = pe.aioo.openmoa.stats.InputStatistics.touchBin(point.x, point.y) ?: return null
@@ -310,7 +327,12 @@ class EditableKey(context: Context, attrs: AttributeSet) : TextView(context, att
             }
         }
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { originX = event.x; originY = event.y; reach = 0f }
+            MotionEvent.ACTION_DOWN -> {
+                originX = event.x
+                originY = event.y
+                reach = 0f
+                redirectedDown = isRedirectedAt(left + originX, top + originY)
+            }
             MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
                 for (i in 0 until event.historySize) {
                     reach = maxOf(reach, hypot(event.getHistoricalX(i) - originX, event.getHistoricalY(i) - originY))

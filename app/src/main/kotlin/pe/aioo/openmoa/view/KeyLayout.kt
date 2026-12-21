@@ -9,6 +9,7 @@ import android.view.MotionEvent
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.view.children
 import pe.aioo.openmoa.config.*
+import pe.aioo.openmoa.hangul.ContextBoundary
 import pe.aioo.openmoa.stats.*
 import pe.aioo.openmoa.R
 import kotlin.math.roundToInt
@@ -30,6 +31,10 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
     internal var virtualBoundaries = emptyList<ContactBoundary>()
         private set
     internal var acceptsSimpleCoda: () -> Boolean = { false }
+    internal var contextWeights: ((String?) -> ContextBoundary.Weights?)? = null
+    internal var contextAngle: ((String, String, String) -> Double)? = null
+    internal var overlapping = false
+        private set
     internal var codaBoundaries = emptyList<ContactBoundary>()
         private set
 
@@ -177,6 +182,8 @@ class KeyLayout(context: Context, attrs: AttributeSet) : ConstraintLayout(contex
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) overlapping = false
+        if (action == MotionEvent.ACTION_POINTER_DOWN) overlapping = true
         val i = event.actionIndex
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
             keyboardFrame?.rhythmBar?.fight?.release(event.getPointerId(i))

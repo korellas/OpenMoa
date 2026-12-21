@@ -4,6 +4,39 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MoeumGestureProcessorTest {
+    @Test fun onlyTheCurrentLegCanSuggestAnAdjacentVowel() {
+        val angles = SwipeAngles.twoHand()
+        val gesture = MoeumGestureProcessor(0f, 0f, angles, 16f, checkAngles = true)
+        gesture.update(100f, 40f)
+        assertEquals("ㅏ", gesture.vowel)
+        assertEquals("ㅡ", gesture.alternative?.vowel)
+        gesture.update(50f, 40f)
+        assertEquals("ㅐ", gesture.vowel)
+        assertNull(gesture.alternative)
+        gesture.update(100f, 40f)
+        assertEquals("ㅑ", gesture.vowel)
+        assertNull(gesture.alternative)
+
+        val custom = SwipeAngles(10)
+        val tilted = MoeumGestureProcessor(0f, 0f, custom, 16f, checkAngles = true)
+        tilted.update(100f, 40f)
+        assertNull(tilted.alternative)
+        tilted.update(200f, 125f)
+        assertEquals("ㅡ", tilted.alternative?.vowel)
+    }
+
+    @Test fun returnNeedsItsFullDistanceAndTwoValidDirections() {
+        val gesture = MoeumGestureProcessor(0f, 0f, SwipeAngles.twoHand(), 16f, 32f, checkAngles = true)
+        gesture.update(70f, -100f)
+        gesture.update(50f, -81f)
+        assertEquals("ㅣ", gesture.vowel)
+        assertNull(gesture.alternative)
+        gesture.update(-30f, -2f)
+        assertEquals("ㅐ", gesture.vowel)
+        assertEquals("ㅚ", gesture.alternative?.vowel)
+        assertTrue(gesture.alternative!!.degrees in 0.5..0.7)
+    }
+
     @Test fun reversalUsesItsOwnDistanceOnlyAfterAnOutgoingLeg() {
         val gesture = MoeumGestureProcessor(0f, 0f, SwipeAngles.twoHand(), 16f, 24f)
         gesture.update(0f, -17f)

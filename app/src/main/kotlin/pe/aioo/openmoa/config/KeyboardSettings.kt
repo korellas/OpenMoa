@@ -21,6 +21,8 @@ internal var SharedPreferences.capsLockLanguageSwitch: Boolean
     set(value) { edit().putBoolean("capsLockLanguageSwitch", value).apply() }
 
 internal const val DEBUG_BOUNDARY_FEEDBACK = "debugBoundaryFeedback"
+internal const val CONTEXT_BOUNDARY = "contextBoundary"
+internal const val CONTEXT_ANGLE = "contextAngle"
 internal var SharedPreferences.englishAutoCapitalization: Boolean
     get() = getBoolean("englishAutoCapitalization", false)
     set(value) { edit().putBoolean("englishAutoCapitalization", value).apply() }

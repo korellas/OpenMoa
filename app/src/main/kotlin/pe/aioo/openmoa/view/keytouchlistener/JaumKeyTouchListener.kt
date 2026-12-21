@@ -133,7 +133,8 @@ class JaumKeyTouchListener(
             if (track(event.getHistoricalX(i), event.getHistoricalY(i))) changed = true
         }
         if (track(event.x, event.y)) changed = true
-        if (changed) gesture?.vowel?.let { vowel ->
+        if (changed) gesture?.let { current ->
+            val vowel = (view as EditableKey).adjustedVowel(current) ?: current.vowel ?: return@let
             if (!hadVowel && prefs.keyboardHaptics && prefs.firstVowelHaptic) {
                 view.performHapticFeedback(HapticFeedbackConstants.SEGMENT_FREQUENT_TICK)
             }
@@ -151,7 +152,8 @@ class JaumKeyTouchListener(
                 angles = prefs.keyAngles(view.boardProfile, key, hand)
                 threshold = view.context.keyDistancePx(view.boardProfile, key, hand)
                 returnThreshold = view.context.keyReturnDistancePx(view.boardProfile, key, hand, threshold)
-                gesture = MoeumGestureProcessor(motionEvent.x, motionEvent.y, angles, threshold, returnThreshold)
+                gesture = MoeumGestureProcessor(motionEvent.x, motionEvent.y, angles, threshold, returnThreshold,
+                    checkAngles = view.checkAngles)
                 tracking = collectStatistics()
                 sentenceAngles = if ((view as EditableKey).sentenceReceiver != null) mutableListOf() else null
                 sentenceTrace = sentenceAngles?.let { SentenceGestureTrace(startX, startY, angles, threshold, returnThreshold,
@@ -200,7 +202,11 @@ class JaumKeyTouchListener(
                 sentenceTrace = null
                 if (editable.practiceStroke(key, firstAngle, vowel))
                     return super.onTouch(view, motionEvent)
-                val stroke = if (tracking && collectStatistics()) {
+                val reach = editable.reachDp * view.resources.displayMetrics.density
+                val predicted = if (codaCandidate == null && ((plainTap && reach < threshold * .75f) ||
+                        (vowel != null && reach >= threshold * 1.15f))) editable.contextCandidate(vowel) else null
+                val adjusted = completed?.let(editable::adjustedVowel)
+                val stroke = if (predicted == null && adjusted == null && tracking && collectStatistics()) {
                     KeyStroke(key, editable.boardProfile, edge, boundary, path.toList(),
                         path.isEmpty() && longest >= threshold * .75f, view.left + view.width / 2,
                         view.top + view.height / 2, view.width, view.height, motionEvent.eventTime, editable.layoutScope, vowel,
@@ -209,11 +215,15 @@ class JaumKeyTouchListener(
                         completed?.lastAcceptedAngle, completed?.lastDistanceOverThreshold, plainTap,
                         if (plainTap) editable.tapCell() else null)
                 } else null
-                view.sendKeyMessage(StringKeyMessage(key, stroke, codaCandidate = codaCandidate))
+                // Keep the original consonant for a tap that a later standalone vowel turns into an onset.
+                val onset = if (vowel != null) predicted ?: key else key
+                view.sendKeyMessage(StringKeyMessage(onset, stroke,
+                    codaCandidate = codaCandidate ?: predicted?.takeIf { plainTap },
+                    corrected = editable.redirectedDown || predicted != null || adjusted != null))
                 if (vowel != null) {
                     val swipe = if (view.keyboardFrame?.rhythmBar?.fight != null)
                         firstAngle?.let { angles.classify(it).first } else null
-                    view.sendKeyMessage(StringKeyMessage(vowel, gestureContinuation = true, swipe = swipe))
+                    view.sendKeyMessage(StringKeyMessage(adjusted ?: vowel, gestureContinuation = true, swipe = swipe))
                 }
             }
         }

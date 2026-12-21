@@ -9,4 +9,5 @@ class StringKeyMessage(
     val gestureContinuation: Boolean = false,
     val codaCandidate: String? = null,
     val swipe: SwipeDirection? = null,
+    val corrected: Boolean = false,
 ) : BaseKeyMessage()
