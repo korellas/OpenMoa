@@ -58,6 +58,10 @@ data class KeyStroke(
     }
 }
 
+enum class ContextCorrection(val label: String) {
+    CONSONANT("자음 경계"), FIRST_SWIPE("첫 긋기"), RETURN("되돌림")
+}
+
 class InputStatistics internal constructor(private val counts: android.content.SharedPreferences) {
     constructor(context: Context) : this(context.getSharedPreferences("gesture_counts", Context.MODE_PRIVATE))
     private var last: KeyStroke? = null
@@ -114,12 +118,30 @@ class InputStatistics internal constructor(private val counts: android.content.S
             .mapValues { (_, entries) -> entries.associate { it.key.removePrefix(prefix).substringAfter('.') to it.value as Long } }
     }
 
-    internal fun resetGesture() { last = null; deletionAt = null; vowelDeleteCount = 0 }
+    private var lastCorrection: ContextCorrection? = null
+    private var correctedAt = 0L
+
+    internal fun correctionApplied(kind: ContextCorrection, time: Long) {
+        increment("context.${kind.name}.applied")
+        lastCorrection = kind
+        correctedAt = time
+    }
+
+    internal fun applied(kind: ContextCorrection) = counts.getLong("context.${kind.name}.applied", 0)
+    internal fun deleted(kind: ContextCorrection) = counts.getLong("context.${kind.name}.deleted", 0)
+
+    internal fun resetGesture() { last = null; deletionAt = null; vowelDeleteCount = 0; lastCorrection = null }
     fun resetSession() { resetGesture(); finishCoda(null) }
 
     fun backspace(time: Long, composingBeforeDelete: String?) {
+        lastCorrection?.let { kind ->
+            lastCorrection = null
+            if (time - correctedAt in 0..RETRY_MS && deleted(kind) < applied(kind)) {
+                increment("context.${kind.name}.deleted")
+            }
+        }
         val stroke = last ?: return
-        if (time - stroke.time !in 0..1500) { resetGesture(); return }
+        if (time - stroke.time !in 0..RETRY_MS) { resetGesture(); return }
         if (stroke.vowel in retryPairs) {
             vowelDeleteCount = when {
                 deletionAt == null && composingBeforeDelete == pe.aioo.openmoa.hangul.syllable(stroke.key, stroke.vowel) -> 1
@@ -131,6 +153,7 @@ class InputStatistics internal constructor(private val counts: android.content.S
     }
 
     fun stroke(next: KeyStroke) {
+        lastCorrection = null
         val previous = last
         val deletion = deletionAt
         val prefix = storedScreen(next.profile)
@@ -138,7 +161,7 @@ class InputStatistics internal constructor(private val counts: android.content.S
         next.edge?.let { labels.add("키 경계 · ${next.key} $it") }
         next.boundary?.let { labels.add("방향 경계 · $it") }
         if (next.shortStroke) labels.add("최소 거리 직전")
-        if (previous != null && deletion != null && next.time - deletion in 0..1500) {
+        if (previous != null && deletion != null && next.time - deletion in 0..RETRY_MS) {
             previous.correction(next)?.let {
                 labels.add(CORRECTION + it)
                 if (previous.key != next.key && next.layoutScope != null)
@@ -164,7 +187,7 @@ class InputStatistics internal constructor(private val counts: android.content.S
                 countVowel(next, "recognized")
                 if (previous != null && previous.key == next.key && previous.distributionScope == scope &&
                     retryPairs[previous.vowel] == next.vowel && vowelDeleteCount > 0 &&
-                    deletion != null && next.time - deletion in 0..1500) countVowel(previous, "retyped")
+                    deletion != null && next.time - deletion in 0..RETRY_MS) countVowel(previous, "retyped")
             }
             fun record(kind: String, bin: Int) {
                 val name = "gestureDist.$scope.${next.key}.$kind.$bin"
@@ -246,10 +269,15 @@ class InputStatistics internal constructor(private val counts: android.content.S
         edit.apply()
     }
 
-    fun totals() = counts.all.entries.filterNot { it.key.startsWith("rhythm.") || it.key.startsWith("coda.") || it.key.startsWith("vowelRetry.") || it.key.startsWith("gestureDist.") || it.key.startsWith("edge.") || it.key.startsWith("angleShadow.") || it.key.startsWith("touch.") }.sortedByDescending { it.value as Long }
+    fun totals() = counts.all.entries.filterNot {
+        it.key.startsWith("context.") || it.key.startsWith("rhythm.") || it.key.startsWith("coda.") ||
+            it.key.startsWith("vowelRetry.") || it.key.startsWith("gestureDist.") || it.key.startsWith("edge.") ||
+            it.key.startsWith("angleShadow.") || it.key.startsWith("touch.")
+    }.sortedByDescending { it.value as Long }
     fun clear() { counts.edit().clear().apply(); resetSession() }
 
     companion object {
+        internal const val RETRY_MS = 1500L
         private fun storedScreen(profile: String) = if (profile == "wide") "펼친 화면" else "커버 · 일반 화면"
         private const val CORRECTION = "수정 후보 · "
         internal fun correctionPrefix(profile: String) = "${storedScreen(profile)} / $CORRECTION"

@@ -13,6 +13,8 @@ import pe.aioo.openmoa.config.keyboardPreferences
 import pe.aioo.openmoa.hangul.ContextBoundary
 import pe.aioo.openmoa.hangul.PersonalDictionary
 import pe.aioo.openmoa.stats.DensityMap
+import pe.aioo.openmoa.stats.ContextCorrection
+import pe.aioo.openmoa.stats.InputStatistics
 import pe.aioo.openmoa.view.KeyLayout
 import pe.aioo.openmoa.view.EditableKey
 import pe.aioo.openmoa.view.contextHit
@@ -21,6 +23,38 @@ import pe.aioo.openmoa.view.keyboardview.OpenMoaView
 import pe.aioo.openmoa.view.message.StringKeyMessage
 
 class ContextBoundaryInputTest {
+    @Test fun onlyOneImmediateBackspaceCountsAndClearingRemovesTheCounts() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = ctx.getSharedPreferences("test_context_counts", Context.MODE_PRIVATE)
+        val stats = InputStatistics(prefs)
+        stats.clear()
+        try {
+            val kind = ContextCorrection.FIRST_SWIPE
+            stats.correctionApplied(kind, 0)
+            stats.backspace(100, null)
+            stats.backspace(200, null)
+            stats.correctionApplied(kind, 300)
+            stats.backspace(301 + InputStatistics.RETRY_MS, null)
+            stats.correctionApplied(kind, 2000)
+            stats.resetSession()
+            stats.backspace(2010, null)
+            stats.correctionApplied(ContextCorrection.RETURN, 2500)
+            stats.correctionApplied(ContextCorrection.CONSONANT, 2600)
+            stats.backspace(2700, null)
+            assertEquals(3L, InputStatistics(prefs).applied(kind))
+            assertEquals(1L, stats.deleted(kind))
+            assertEquals(0L, stats.deleted(ContextCorrection.RETURN))
+            assertEquals(1L, stats.deleted(ContextCorrection.CONSONANT))
+            assertTrue(stats.totals().isEmpty())
+            stats.correctionApplied(kind, 3000)
+            InputStatistics(prefs).clear()
+            stats.backspace(3050, null)
+            assertTrue(prefs.all.isEmpty())
+        } finally {
+            stats.clear()
+        }
+    }
+
     @Test fun personalCountsRequireConsentAndRepetitionAndCanBeCleared() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = ctx.getSharedPreferences("test_personal_dictionary", Context.MODE_PRIVATE)
@@ -93,10 +127,13 @@ class ContextBoundaryInputTest {
             var composing = "사"
             board.contextAngle = { key, from, to -> model.angleWidth(composing, key, from, to) }
             check("ㄹ", "ㅏ", true, 120 to 52)
+            assertEquals(listOf(ContextCorrection.FIRST_SWIPE), messages.mapNotNull { it.correction })
             check("ㄹ", "ㅡ", false, 120 to 52, x = .96f)
+            assertTrue(messages.none { it.correction != null })
             check("ㄹ", "ㅡ", false, 120 to 70)
             composing = "안"
             check("ㄷ", "ㅚ", true, 70 to -100, -30 to -2)
+            assertEquals(listOf(ContextCorrection.RETURN), messages.mapNotNull { it.correction })
         }
     }
 
@@ -141,6 +178,7 @@ class ContextBoundaryInputTest {
             assertEquals(listOf("ㅇ","ㅏ"), swipe(.96f))
             board.contextWeights = { model.weights("사", it) }
             assertEquals(listOf("ㄹ","ㅏ"), swipe(.96f))
+            assertEquals(listOf(ContextCorrection.CONSONANT), messages.mapNotNull { it.correction })
             assertEquals(listOf("ㅇ","ㅏ"), swipe(.5f))
             assertTrue(swipe(.96f, MotionEvent.ACTION_CANCEL).isEmpty())
 
@@ -162,6 +200,7 @@ class ContextBoundaryInputTest {
                     swipe(1.002f)
                     assertEquals("ㅇ", messages.first().key)
                     assertTrue(messages.first().corrected)
+                    assertTrue(messages.none { it.correction != null })
                     swipe(.5f)
                     assertFalse(messages.first().corrected)
                 }

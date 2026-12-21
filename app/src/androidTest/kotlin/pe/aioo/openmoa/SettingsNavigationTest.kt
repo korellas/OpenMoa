@@ -101,7 +101,7 @@ class SettingsNavigationTest {
                     prefs.edit().putStringSet(rules, setOf(edge.encode())).putInt(length, 47)
                         .putBoolean("adaptiveEnabled.$scope", false).remove("codaEnabled.$scope")
                         .remove("lengthEnabled.$scope").apply()
-                    activity.choose("고급 설정")
+                    activity.choose("타점과 긋기 조정")
                     assertTrue(board().codaBoundaries.isEmpty())
                     activity.choose("홑받침 전용 경계 사용")
                     assertTrue(edge in board().codaBoundaries)
@@ -136,6 +136,26 @@ class SettingsNavigationTest {
         generateSequence<View>(text) { it.parent as? View }.first { it.isClickable }.performClick()
     }
 
+    @Test fun correctionStatisticsAndPersonalSettingsOpenDirectlyAndSurviveRecreation() {
+        fun SettingsActivity.labels() = findViewById<android.view.ViewGroup>(android.R.id.content)
+            .descendants.filterIsInstance<TextView>().map { it.text.toString() }.toSet()
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+            scenario.onActivity { it.choose("보정 효과 통계") }
+            scenario.recreate()
+            scenario.onActivity {
+                val labels = it.labels()
+                assertTrue(labels.containsAll(listOf("평소 입력 기록하기", "적용", "직후 삭제", "자음 경계", "첫 긋기", "되돌림")))
+                assertFalse("리듬 기록" in labels)
+            }
+        }
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+            scenario.onActivity {
+                it.choose("문맥 보정과 개인 사전")
+                assertTrue(it.labels().containsAll(listOf("개인 사전 학습 및 사용", "긋기·되돌림 각도 미세 보정")))
+            }
+        }
+    }
+
     @Test fun detailShowsRecordedTouchesOnTheAppliedMap() {
         fun SettingsActivity.map() = findViewById<android.view.ViewGroup>(android.R.id.content)
             .descendants.filterIsInstance<ContactBoard>().single()
@@ -143,14 +163,17 @@ class SettingsNavigationTest {
             var counter = ""
             var model = ""
             var priorCount: Long? = null
+            var priorTotal = 0L
             var priorModel: String? = null
             try {
                 scenario.onActivity { activity ->
                     val root = activity.findViewById<android.view.ViewGroup>(android.R.id.content)
                     assertFalse(root.descendants.any { it is ContactBoard })
-                    activity.choose("고급 설정")
+                    activity.choose("타점과 긋기 조정")
                     activity.choose("타점 지도 보기")
-                    val board = activity.map().board
+                    val map = activity.map()
+                    val board = map.board
+                    priorTotal = map.ordinaryCount("ㄷ")
                     val bins = activity.getSharedPreferences("gesture_counts", 0)
                     counter = "touch.${board.touchMapScope}.ㄷ.0"
                     model = board.ordinaryPref
@@ -160,14 +183,14 @@ class SettingsNavigationTest {
                     val size = (cells.maxOf { it.column } + 1) * (cells.maxOf { it.row } + 1) * DensityMap.SIDE * DensityMap.SIDE
                     val owners = ByteArray(size) { DensityMap.LETTERS.indexOf('ㅇ').toByte() }
                     activity.keyboardPreferences.edit().putString(model, java.util.Base64.getEncoder().encodeToString(owners)).apply()
-                    bins.edit().putLong(counter, 7).apply()
+                    bins.edit().putLong(counter, (priorCount ?: 0L) + 7L).apply()
                 }
                 scenario.recreate()
                 scenario.onActivity { activity ->
                     val map = activity.map()
                     assertTrue(map.isShown && map.ordinary)
-                    assertEquals(7L, map.ordinaryCount("ㄷ"))
-                    assertEquals(7L, map.touchCounts()["ㄷ"])
+                    assertEquals(priorTotal + 7L, map.ordinaryCount("ㄷ"))
+                    assertEquals(priorTotal + 7L, map.touchCounts()["ㄷ"])
                     assertTrue(map.contentDescription.contains("평소 입력 지도"))
                     val key = map.board.keys.single { it.defaultLabel == "ㄷ" }
                     assertEquals("ㅇ", map.board.resolvedKey(key.x + key.width / 2f, key.y + key.height / 2f)?.defaultLabel)
@@ -191,7 +214,7 @@ class SettingsNavigationTest {
     @Test fun measuredFrequencyUsesTheHitEvenWhenThePromptAskedForAnotherKey() {
         ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                activity.choose("고급 설정")
+                activity.choose("타점과 긋기 조정")
                 activity.choose("타점 지도 보기")
                 val home = activity.findViewById<android.view.ViewGroup>(android.R.id.content)
                     .descendants.filterIsInstance<ContactBoard>().single()
