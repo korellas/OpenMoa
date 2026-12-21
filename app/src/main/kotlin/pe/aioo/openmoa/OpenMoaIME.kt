@@ -308,6 +308,7 @@ class OpenMoaIME : InputMethodService() {
     private var preferencesChanged = false
     private var themeChanged = false
     private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key == "statistics") statistics.resetGesture()
         if (key == null || key == ScreenshotObserver.ENABLED) updateScreenshotObserver()
         when {
             key == null || key == "customTheme" || key == "paperTheme" || key == "systemTheme" ||
@@ -344,6 +345,7 @@ class OpenMoaIME : InputMethodService() {
             info.privateImeOptions == PracticeActivity.DRILL)) && keyboardPreferences.getBoolean(CONTEXT_BOUNDARY, false)
 
     private fun finishComposing(separator: Boolean = false) {
+        statistics.resetGesture()
         statistics.finishCoda(if (collectsStatistics()) hangulAssembler.getUnresolved() else null)
         val finished = currentInputConnection?.finishComposingText() == true
         if (separator && finished && learnableWord && contextAllowed(currentInputEditorInfo)) {
@@ -656,8 +658,12 @@ class OpenMoaIME : InputMethodService() {
             }
         }
         if (beforeComposingText != composingText) {
-            if (!connection.setComposingText(composingText, 1)) learnableWord = false
+            val accepted = connection.setComposingText(composingText, 1)
+            if (!accepted) learnableWord = false
             if (message is StringKeyMessage) {
+                if (accepted && collecting) message.correction?.let {
+                    statistics.correctionApplied(it, SystemClock.uptimeMillis())
+                }
                 binding.keyboardFrameLayout.rhythmBar?.onTyped(beforeComposingText, composingText, message.swipe)
             }
         }
@@ -703,6 +709,7 @@ class OpenMoaIME : InputMethodService() {
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
+        statistics.resetGesture()
         learnableWord = false
         editingWord = false
         pendingRightAlt = false
@@ -783,6 +790,7 @@ class OpenMoaIME : InputMethodService() {
     }
 
     private fun composeHardwareJamo(jamo: String?) {
+        statistics.resetGesture()
         learnableWord = false
         val connection = currentInputConnection ?: return
         val prefix = composingText.removeSuffix(hangulAssembler.getUnresolved().orEmpty())

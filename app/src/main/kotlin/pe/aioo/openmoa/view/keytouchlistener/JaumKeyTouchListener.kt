@@ -23,6 +23,7 @@ import pe.aioo.openmoa.hangul.SwipeAngles
 import pe.aioo.openmoa.stats.SentenceMeasurements
 import pe.aioo.openmoa.hangul.SwipeDirection
 import pe.aioo.openmoa.stats.KeyStroke
+import pe.aioo.openmoa.stats.ContextCorrection
 import pe.aioo.openmoa.hangul.HangulAssembler
 import android.view.MotionEvent
 import android.view.View
@@ -206,7 +207,13 @@ class JaumKeyTouchListener(
                 val predicted = if (codaCandidate == null && ((plainTap && reach < threshold * .75f) ||
                         (vowel != null && reach >= threshold * 1.15f))) editable.contextCandidate(vowel) else null
                 val adjusted = completed?.let(editable::adjustedVowel)
-                val stroke = if (predicted == null && adjusted == null && tracking && collectStatistics()) {
+                val correction = when {
+                    predicted != null -> ContextCorrection.CONSONANT
+                    adjusted == null -> null
+                    completed.steps == 1 -> ContextCorrection.FIRST_SWIPE
+                    else -> ContextCorrection.RETURN
+                }
+                val stroke = if (correction == null && tracking && collectStatistics()) {
                     KeyStroke(key, editable.boardProfile, edge, boundary, path.toList(),
                         path.isEmpty() && longest >= threshold * .75f, view.left + view.width / 2,
                         view.top + view.height / 2, view.width, view.height, motionEvent.eventTime, editable.layoutScope, vowel,
@@ -217,13 +224,16 @@ class JaumKeyTouchListener(
                 } else null
                 // Keep the original consonant for a tap that a later standalone vowel turns into an onset.
                 val onset = if (vowel != null) predicted ?: key else key
+                // Mark the word immediately, but count the gesture only on its last message.
                 view.sendKeyMessage(StringKeyMessage(onset, stroke,
                     codaCandidate = codaCandidate ?: predicted?.takeIf { plainTap },
-                    corrected = editable.redirectedDown || predicted != null || adjusted != null))
+                    corrected = editable.redirectedDown || correction != null,
+                    correction = if (vowel == null) correction else null))
                 if (vowel != null) {
                     val swipe = if (view.keyboardFrame?.rhythmBar?.fight != null)
                         firstAngle?.let { angles.classify(it).first } else null
-                    view.sendKeyMessage(StringKeyMessage(adjusted ?: vowel, gestureContinuation = true, swipe = swipe))
+                    view.sendKeyMessage(StringKeyMessage(adjusted ?: vowel, gestureContinuation = true,
+                        swipe = swipe, correction = correction))
                 }
             }
         }

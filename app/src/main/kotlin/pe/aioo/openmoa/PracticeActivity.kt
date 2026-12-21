@@ -1155,7 +1155,7 @@ class PracticeActivity : KeyboardSettingsScreen() {
                 render()
             }
         })
-        if (reportDetails) label("정밀 측정에서는 문장을 넘길 때, 기본 보정에서는 결과를 적용할 때 검증된 경계를 반영해요. 홑받침 전용 경계는 ‘고급 설정’에서 선택해요." +
+        if (reportDetails) label("정밀 측정에서는 문장을 넘길 때, 기본 보정에서는 결과를 적용할 때 검증된 경계를 반영해요. 홑받침 전용 경계는 ‘타점과 긋기 조정’에서 선택해요." +
             if (board.usingDensity) " 직접 적용한 타점 지도는 계속 사용합니다." else "", 14f)
         val pending = if (enabled) "검증 대기" else "꺼짐"
         val visible = board.layers.visible.joinToString(" · ") { "${it.donor}→${it.target}" }
