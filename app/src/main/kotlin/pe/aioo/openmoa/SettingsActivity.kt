@@ -25,6 +25,7 @@ import pe.aioo.openmoa.view.RhythmBar
 import pe.aioo.openmoa.view.RhythmScore
 import pe.aioo.openmoa.view.keyPressFeedback
 import pe.aioo.openmoa.config.*
+import pe.aioo.openmoa.hangul.PersonalDictionary
 import pe.aioo.openmoa.stats.SentenceMeasurements
 import pe.aioo.openmoa.view.ContactBoard
 import pe.aioo.openmoa.stats.InputStatistics
@@ -1102,6 +1103,33 @@ class SettingsActivity : KeyboardSettingsScreen() {
         if (review.keyReturnLengths.isNotEmpty()) description("키별 되돌림 길이 · ${review.keyReturnLengths.toList().joinToString(" ")}")
         if (lengthOn && prefs.contains(review.returnLengthKey)) description("공통 되돌림 길이 · ${review.currentReturn}dp")
         settingRow(page, "타점 지도 보기", "${hand.label} · ${profileName(displayScope)}") { mapOpen = true; render() }
+        val dictionary = PersonalDictionary(this)
+        toggle(page, "문맥으로 자음 경계 보정 (실험)", prefs.getBoolean(CONTEXT_BOUNDARY, false)) { on ->
+            prefs.edit().putBoolean(CONTEXT_BOUNDARY, on).apply()
+            if (!on) dictionary.enabled = false
+            render()
+        }
+        text(page, "한글 입력 중 이웃 자음의 가능성이 비슷하면 보정을 줄여요.", 14, R.color.settings_secondary)
+        if (prefs.getBoolean(CONTEXT_BOUNDARY, false)) {
+            toggle(page, "긋기·되돌림 각도 미세 보정", prefs.getBoolean(CONTEXT_ANGLE, false)) {
+                prefs.edit().putBoolean(CONTEXT_ANGLE, it).apply()
+            }
+            text(page, "자음 키 중앙에서 시작한 뒤 방향이 애매할 때만 문맥을 참고해요. 설정한 각도와 이동 거리는 그대로예요.", 14, R.color.settings_secondary)
+        }
+        toggle(page, "개인 사전 학습 및 사용", dictionary.enabled) { on ->
+            if (on) prefs.edit().putBoolean(CONTEXT_BOUNDARY, true).apply()
+            dictionary.enabled = on
+            render()
+        }
+        text(page, "켜면 문맥 보정도 켜져요. 띄어쓰기나 엔터로 확정한 한글의 입력 패턴 빈도만 이 기기에 저장해요. 끄면 학습과 사용이 멈추고 기록은 남아요.", 14, R.color.settings_secondary)
+        settingRow(page, "개인 사전 지우기…", "기본 빈도표와 타점 보정은 유지해요.", kind = RowKind.DELETE) {
+            AlertDialog.Builder(this).setMessage("개인 사전에서 학습한 입력 패턴을 모두 지울까요?")
+                .setNegativeButton("취소", null)
+                .setPositiveButton("지우기") { _, _ ->
+                    dictionary.clear()
+                    Toast.makeText(this, "개인 사전을 지웠어요.", Toast.LENGTH_SHORT).show()
+                }.show()
+        }
         toggle(page, "경계 보정 시 빨간 표시", prefs.getBoolean(DEBUG_BOUNDARY_FEEDBACK, false)) {
             prefs.edit().putBoolean(DEBUG_BOUNDARY_FEEDBACK, it).apply()
         }

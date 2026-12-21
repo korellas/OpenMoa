@@ -21,6 +21,12 @@ class SwipeAngles(rotation: Int = 0, cardinalWidth: Int = 45) {
         return (2 * i + if (clockwiseHalf) 4 else 3) % 16
     }
 
+    internal fun sectorStart(sector: Int): Double {
+        // RIGHT starts at sector 3. A calibrated split need not be the midpoint.
+        val half = (sector + 16 - 3) % 16
+        return if (half % 2 == 0) start(half / 2) else split(half / 2)
+    }
+
     internal fun encodedEnds() = ends.joinToString(",")
     internal fun sectorEdges() = DoubleArray(ends.size * 2) { i ->
         if (i % 2 == 0) end(i / 2) else split(i / 2)

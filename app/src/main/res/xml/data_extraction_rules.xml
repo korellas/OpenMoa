@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
+        <exclude domain="sharedpref" path="personal_dictionary.xml" />
         <exclude domain="sharedpref" path="gesture_counts.xml" />
         <exclude domain="sharedpref" path="practice_samples.xml" />
         <exclude domain="sharedpref" path="clipboard_history.xml" />
         <exclude domain="file" path="pinned-clipboard-images/" />
     </cloud-backup>
     <device-transfer>
+        <exclude domain="sharedpref" path="personal_dictionary.xml" />
         <exclude domain="sharedpref" path="gesture_counts.xml" />
         <exclude domain="sharedpref" path="practice_samples.xml" />
         <exclude domain="sharedpref" path="clipboard_history.xml" />

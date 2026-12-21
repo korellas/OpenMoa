@@ -47,6 +47,12 @@ import pe.aioo.openmoa.config.keyboardProfile
 import pe.aioo.openmoa.config.Config
 import pe.aioo.openmoa.databinding.OpenMoaImeBinding
 import pe.aioo.openmoa.hangul.HangulAssembler
+import pe.aioo.openmoa.hangul.ContextBoundary
+import pe.aioo.openmoa.hangul.PersonalDictionary
+import pe.aioo.openmoa.config.CONTEXT_BOUNDARY
+import pe.aioo.openmoa.config.CONTEXT_ANGLE
+import java.util.concurrent.CompletableFuture
+import org.json.JSONObject
 import pe.aioo.openmoa.hangul.dubeolsikJamo
 import pe.aioo.openmoa.view.keyboardview.*
 import pe.aioo.openmoa.view.keyboardview.qwerty.QuertyView
@@ -317,15 +323,34 @@ class OpenMoaIME : InputMethodService() {
     }
     private var themedContext: Context? = null
     private val hangulAssembler = HangulAssembler()
+    private val boundaryModel by lazy {
+        val files = assets
+        CompletableFuture.supplyAsync {
+            ContextBoundary(JSONObject(files.open("moa-actions.json").bufferedReader().use { it.readText() }))
+        }
+    }
     private var imeMode = IMEMode.IME_KO
     private var modeBeforeTrial: IMEMode? = null
     private var inputProfile = ""
     private var previousImeMode = IMEMode.IME_KO
     private var composingText = ""
+    private val dictionary by lazy { PersonalDictionary(this) }
+    private var learnableWord = false
+    private var editingWord = false
 
-    private fun finishComposing() {
+    private fun contextAllowed(info: EditorInfo?) = info != null && !info.isPrivateInput() &&
+        info.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT &&
+        !(info.packageName == packageName && (info.privateImeOptions == PracticeActivity.FIELD ||
+            info.privateImeOptions == PracticeActivity.DRILL)) && keyboardPreferences.getBoolean(CONTEXT_BOUNDARY, false)
+
+    private fun finishComposing(separator: Boolean = false) {
         statistics.finishCoda(if (collectsStatistics()) hangulAssembler.getUnresolved() else null)
-        currentInputConnection?.finishComposingText()
+        val finished = currentInputConnection?.finishComposingText() == true
+        if (separator && finished && learnableWord && contextAllowed(currentInputEditorInfo)) {
+            dictionary.learn(composingText)
+        }
+        learnableWord = false
+        editingWord = false
         hangulAssembler.clear()
         composingText = ""
     }
@@ -425,6 +450,8 @@ class OpenMoaIME : InputMethodService() {
                         return
                     }
                     SpecialKey.BACKSPACE -> {
+                        // Keep the retry unmodified even if the user deletes the entire syllable.
+                        if (composingText.isNotEmpty()) editingWord = true
                         val editor = currentInputEditorInfo
                         if (editor?.packageName == packageName && editor.privateImeOptions == PracticeActivity.FIELD)
                             PracticeActivity.deleted?.invoke()
@@ -452,7 +479,7 @@ class OpenMoaIME : InputMethodService() {
                     }
                     SpecialKey.ENTER -> {
                         binding.keyboardFrameLayout.rhythmBar?.onSeparator()
-                        finishComposing()
+                        finishComposing(separator = true)
                         val action = currentInputEditorInfo.imeOptions and (
                             EditorInfo.IME_MASK_ACTION or
                             EditorInfo.IME_FLAG_NO_ENTER_ACTION
@@ -602,6 +629,10 @@ class OpenMoaIME : InputMethodService() {
                     composingText += key
                 } else if (key.matches(HangulAssembler.JAMO_REGEX)) {
                     // Process for Jamo key
+                    if (composingText.isEmpty()) {
+                        learnableWord = imeMode == IMEMode.IME_KO && contextAllowed(currentInputEditorInfo) && dictionary.enabled
+                    }
+                    if (message.corrected || message.codaCandidate != null) learnableWord = false
                     val before = hangulAssembler.getUnresolved()
                     before?.let {
                         composingText = composingText.substring(
@@ -619,13 +650,13 @@ class OpenMoaIME : InputMethodService() {
                     }
                 } else {
                     // Process for another key
-                    finishComposing()
+                    finishComposing(separator = key == " ")
                     connection.commitText(key, 1)
                 }
             }
         }
         if (beforeComposingText != composingText) {
-            connection.setComposingText(composingText, 1)
+            if (!connection.setComposingText(composingText, 1)) learnableWord = false
             if (message is StringKeyMessage) {
                 binding.keyboardFrameLayout.rhythmBar?.onTyped(beforeComposingText, composingText, message.swipe)
             }
@@ -672,6 +703,8 @@ class OpenMoaIME : InputMethodService() {
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
+        learnableWord = false
+        editingWord = false
         pendingRightAlt = false
         handledKeys.clear()
         if (restarting && composingText.isNotEmpty()) finishComposing()
@@ -679,6 +712,8 @@ class OpenMoaIME : InputMethodService() {
 
     override fun onFinishInput() {
         super.onFinishInput()
+        editingWord = false
+        learnableWord = false
         hangulAssembler.clear()
         composingText = ""
     }
@@ -748,6 +783,7 @@ class OpenMoaIME : InputMethodService() {
     }
 
     private fun composeHardwareJamo(jamo: String?) {
+        learnableWord = false
         val connection = currentInputConnection ?: return
         val prefix = composingText.removeSuffix(hangulAssembler.getUnresolved().orEmpty())
         val resolved = if (jamo == null) {
@@ -876,6 +912,14 @@ class OpenMoaIME : InputMethodService() {
         captureClipboard()
         statistics.resetSession()
         if (themeChanged) setInputView(onCreateInputView())
+        val korean = keyboardViews.getValue(IMEMode.IME_KO).findViewById<KeyLayout>(R.id.constraintLayout)
+        val model = if (contextAllowed(info)) boundaryModel else null
+        fun activeModel() = if (editingWord || !contextAllowed(currentInputEditorInfo)) null else model?.getNow(null)
+        korean.contextWeights = if (model == null) null else { vowel ->
+            activeModel()?.weights(composingText, vowel, dictionary)
+        }
+        korean.contextAngle = if (model == null || !keyboardPreferences.getBoolean(CONTEXT_ANGLE, false)) null
+        else { key, from, to -> activeModel()?.angleWidth(composingText, key, from, to, dictionary) ?: 0.0 }
         updateRhythmBar(info)
         binding.keyboardFrameLayout.cursorTools.apply {
             resetGesture()
